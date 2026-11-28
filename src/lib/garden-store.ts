@@ -56,6 +56,6 @@ export const garden = {
     if (!placing) return;
     const spot = placing.spot ?? { x: 0.5, depth: 0.3 };
     placing.pointer = null;
-    placing.spot = { x: Math.min(0.98, Math.max(0.02, spot.x + dx)), depth: Math.min(GARDEN_DEPTH.max, Math.max(GARDEN_DEPTH.min, spot.depth + dy)) };
+    placing.spot = { x: Math.min(1, Math.max(0, spot.x + dx)), depth: Math.min(GARDEN_DEPTH.max, Math.max(GARDEN_DEPTH.min, spot.depth + dy)) };
   },
 };

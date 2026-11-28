@@ -34,7 +34,8 @@ export const FLOWER_LIMITS = { name: 24, message: 120 } as const;
 /** How many of the most recent flowers grow on the hill at once. */
 export const GARDEN_SIZE = 200;
 /**
- * Where on the hills a flower grows. x runs across the screen from 0 to 1. Depth runs from the
+ * Where on the hills a flower grows. x runs across the screen from 0 to 1, kept far enough in
+ * from the sides on every screen that the whole flower shows. Depth runs from the
  * back hill's crest (-2) down its slope to the middle hill's crest (-1), down that to the front
  * hill's crest (0), and down the front hill to the bottom of the screen (1).
  */
@@ -69,7 +70,7 @@ export function crowded(spot: GardenSpot, flowers: readonly GardenSpot[], room =
 /** The free spot nearest to the one asked for, nudged away from the flower in the way. */
 export function freeSpot(spot: GardenSpot, flowers: readonly GardenSpot[]): GardenSpot {
   const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-  const start = { x: clamp(spot.x, 0.02, 0.98), depth: clamp(spot.depth, GARDEN_DEPTH.min, GARDEN_DEPTH.max) };
+  const start = { x: clamp(spot.x, 0, 1), depth: clamp(spot.depth, GARDEN_DEPTH.min, GARDEN_DEPTH.max) };
   let nearest: GardenSpot | null = null;
   for (const flower of flowers) if (apart(start, flower) < 1 && (!nearest || apart(start, flower) < apart(start, nearest))) nearest = flower;
   if (!nearest) return start;
@@ -83,7 +84,7 @@ export function freeSpot(spot: GardenSpot, flowers: readonly GardenSpot[]): Gard
     for (let i = 0; i < steps; i++) {
       const turn = Math.ceil(i / 2) * (i % 2 ? 1 : -1) * ((Math.PI * 2) / steps);
       const candidate = {
-        x: clamp(start.x + Math.cos(away + turn) * reach * scale, 0.02, 0.98),
+        x: clamp(start.x + Math.cos(away + turn) * reach * scale, 0, 1),
         depth: clamp(start.depth + Math.sin(away + turn) * reach * GARDEN_SPACING.depth, GARDEN_DEPTH.min, GARDEN_DEPTH.max),
       };
       if (!crowded(candidate, flowers)) return candidate;

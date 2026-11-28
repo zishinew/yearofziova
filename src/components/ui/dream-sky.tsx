@@ -412,15 +412,38 @@ function hillCrest(x: number, hill: number, dock: number) {
 /** How far each hill slides as the view leans, as the shader does it. */
 const hillShift = (hill: number) => 0.006 + 0.012 * hill;
 
-/** Where a flower's stem meets its hill, in sky units. */
-function flowerRoot(x: number, depth: number, aspect: number, dock: number, lookX: number) {
-  const { hill, slope } = gardenHill(depth);
-  const hillX = (x - 0.5) * aspect;
+/** A full-grown flower's height in sky units, before it's scaled for depth. */
+const FLOWER_SIZE = 0.15;
+/** Room left between a flower and the side of the screen, for its sway and the view's lean. */
+const EDGE_ROOM = 0.02;
+type Box = { left: number; right: number };
+
+/** The top of a hill's slope at a point across it, and how far down the slope runs. */
+function slopeAt(hillX: number, hill: number, dock: number) {
   // A slope runs from just under its crest down to the next hill's crest (or the screen's foot).
   // It's measured with the hills risen, so flowers sink along with their own hill.
   const foot = hill === 2 ? FRONT_FOOT : hillCrest(hillX, hill + 1, 0);
-  const span = Math.max(hillCrest(hillX, hill, 0) - foot, 0);
-  return { hill, x: hillX - lookX * hillShift(hill), y: hillCrest(hillX, hill, dock) - 0.012 - slope * span, span };
+  return { top: hillCrest(hillX, hill, dock) - 0.012, span: Math.max(hillCrest(hillX, hill, 0) - foot, 0) };
+}
+
+/**
+ * How far across a flower can grow on this screen, so all of its drawing shows: x = 0 puts its
+ * left edge at the left of the screen and x = 1 its right edge at the right, on any width.
+ */
+function flowerRange(depth: number, aspect: number, box: Box) {
+  const size = FLOWER_SIZE * flowerScale(depth);
+  const lo = -aspect / 2 + (0.5 - box.left) * size + EDGE_ROOM;
+  const hi = aspect / 2 - (box.right - 0.5) * size - EDGE_ROOM;
+  return hi > lo ? { lo, hi } : { lo: (lo + hi) / 2, hi: (lo + hi) / 2 };
+}
+
+/** Where a flower's stem meets its hill, in sky units. */
+function flowerRoot(x: number, depth: number, aspect: number, dock: number, lookX: number, box: Box) {
+  const { hill, slope } = gardenHill(depth);
+  const { lo, hi } = flowerRange(depth, aspect, box);
+  const hillX = lo + x * (hi - lo);
+  const { top, span } = slopeAt(hillX, hill, dock);
+  return { hill, x: hillX - lookX * hillShift(hill), y: top - slope * span };
 }
 
 type PlacedFlower = { flower: GardenFlower | null; hill: number; rootX: number; rootY: number; size: number; sway: number; bounds: ReturnType<typeof designBounds> };
@@ -553,10 +576,11 @@ function createGarden(gl: WebGLRenderingContext, canvas: HTMLCanvasElement) {
     for (let hill = 2; hill >= 0; hill--) {
       const hillX = point.x + lastFrame.look.x * hillShift(hill);
       if (hill > 0 && point.y > hillCrest(hillX, hill, lastFrame.dock)) continue;
-      const x = Math.min(0.98, Math.max(0.02, hillX / point.aspect + 0.5));
-      const root = flowerRoot(x, hill - 2, point.aspect, lastFrame.dock, lastFrame.look.x);
-      const slope = root.span ? Math.min(hill === 2 ? 1 : 0.999, Math.max(0, (root.y - point.y) / root.span)) : 0;
-      return { x, depth: hill - 2 + slope };
+      const { top, span } = slopeAt(hillX, hill, lastFrame.dock);
+      const depth = hill - 2 + (span ? Math.min(hill === 2 ? 1 : 0.999, Math.max(0, (top - point.y) / span)) : 0);
+      // Near a side, the flower stops where all of it still shows.
+      const { lo, hi } = flowerRange(depth, point.aspect, previewBounds);
+      return { x: hi > lo ? Math.min(1, Math.max(0, (hillX - lo) / (hi - lo))) : 0.5, depth };
     }
     return null;
   }
@@ -566,14 +590,14 @@ function createGarden(gl: WebGLRenderingContext, canvas: HTMLCanvasElement) {
     lastFrame = frame;
     const { flowers, placing, born } = garden.get();
     const aspect = canvas.clientWidth / canvas.clientHeight || 1;
-    const items: { flower: GardenFlower | null; x: number; depth: number; cell: number; alpha: number; grow: number; seed: number }[] = [];
+    const items: { flower: GardenFlower | null; x: number; depth: number; cell: number; alpha: number; grow: number; seed: number; box: Box }[] = [];
     for (const flower of flowers) {
       const cell = cells.get(flower.id);
       if (cell === undefined) continue;
       const age = born[flower.id] === undefined ? 1 : Math.min(1, (now - born[flower.id]) / 900);
       // Newly planted flowers spring up out of the ground.
       const grow = age >= 1 ? 1 : 1 + 2.7 * (age - 1) ** 3 + 1.7 * (age - 1) ** 2;
-      items.push({ flower, x: flower.x, depth: flower.depth, cell, alpha: 1, grow, seed: seedOf(flower.id) });
+      items.push({ flower, x: flower.x, depth: flower.depth, cell, alpha: 1, grow, seed: seedOf(flower.id), box: bounds.get(flower.id)! });
     }
     if (placing) {
       // The flower being placed follows the pointer, snapped onto the hill.
@@ -582,16 +606,16 @@ function createGarden(gl: WebGLRenderingContext, canvas: HTMLCanvasElement) {
       const aim = placing.spot ?? { x: 0.5, depth: 0.35 };
       if (!stepAside || stepAside.aim.x !== aim.x || stepAside.aim.depth !== aim.depth || stepAside.flowers !== flowers) stepAside = { aim, flowers, spot: freeSpot(aim, flowers) };
       const spot = stepAside.spot;
-      items.push({ flower: null, x: spot.x, depth: spot.depth, cell: PREVIEW_CELL, alpha: 0.78 + 0.12 * Math.sin(now / 260), grow: 1, seed: 0.3 });
+      items.push({ flower: null, x: spot.x, depth: spot.depth, cell: PREVIEW_CELL, alpha: 0.78 + 0.12 * Math.sin(now / 260), grow: 1, seed: 0.3, box: previewBounds });
     }
     items.sort((a, b) => a.depth - b.depth);
     if (data.length < items.length * FLOAT_PER_FLOWER) data = new Float32Array(items.length * FLOAT_PER_FLOWER * 2);
     placed = [];
     let offset = 0;
     for (const item of items) {
-      const root = flowerRoot(item.x, item.depth, aspect, frame.dock, frame.look.x);
+      const root = flowerRoot(item.x, item.depth, aspect, frame.dock, frame.look.x, item.box);
       const rootX = root.x;
-      const size = 0.15 * flowerScale(item.depth) * Math.max(item.grow, 0.001);
+      const size = FLOWER_SIZE * flowerScale(item.depth) * Math.max(item.grow, 0.001);
       const sway = Math.sin(frame.elapsed * 1.3 + item.seed * 6.283) * 0.07;
       const cos = Math.cos(sway), sin = Math.sin(sway);
       const corner = (cx: number, cy: number) => {

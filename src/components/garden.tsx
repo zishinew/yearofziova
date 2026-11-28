@@ -107,7 +107,7 @@ type Row =
   | { kind: "slider"; part: FlowerSlider; label: string; show?: boolean }
   | { kind: "color"; part: FlowerColor; label: string };
 type Step = { name: string; title: string; rows: Row[] };
-// The flower grows from the ground up, each part coloured where it's shaped, then gets signed.
+// The flower grows from the ground up, each part coloured where it's shaped, then gets inked and signed.
 const STEPS: Step[] = [
   { name: "stem", title: "grow a stem", rows: [
     { kind: "slider", part: "height", label: "height" },
@@ -134,10 +134,12 @@ const STEPS: Step[] = [
     { kind: "slider", part: "centerSize", label: "size" },
     { kind: "color", part: "centerColor", label: "colour" },
   ] },
-  { name: "finish", title: "finishing touches", rows: [
+  { name: "style", title: "ink it in", rows: [
     { kind: "slider", part: "wobble", label: "wobble" },
     { kind: "slider", part: "ink", label: "ink" },
   ] },
+  // The last step is only the name and message form.
+  { name: "sign", title: "sign your flower", rows: [] },
 ];
 /** Parts a tulip doesn't have. */
 const NOT_ON_TULIPS = new Set<string>(["petals", "inner", "innerColor", "center", "centerSize", "centerColor"]);

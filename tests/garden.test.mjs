@@ -130,7 +130,7 @@ test("flowers keep a little room but can grow close enough to make a field", () 
   for (let i = 0; i < 150; i++) {
     const spot = freeSpot({ x: 0.5 + (i % 3) * 0.005, depth: 0.4 }, field);
     assert.equal(crowded(spot, field), false);
-    assert.ok(spot.x >= 0.02 && spot.x <= 0.98 && spot.depth >= GARDEN_DEPTH.min && spot.depth <= GARDEN_DEPTH.max);
+    assert.ok(spot.x >= 0 && spot.x <= 1 && spot.depth >= GARDEN_DEPTH.min && spot.depth <= GARDEN_DEPTH.max);
     field.push(spot);
   }
   // They pack in tightly around where they were aimed rather than scattering.
