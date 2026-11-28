@@ -172,11 +172,11 @@ vec3 hillDetails(vec3 col, vec2 p, vec2 hp, float fk, vec3 base, float ground) {
     col = mix(col, INK, ink(d, p, 0.0018));
   }
 
-  float gw = 0.03;
+  float gw = 0.045;
   float gc = floor(hp.x / gw);
   for (int o = -1; o <= 1; o++) {
     float c = gc + float(o);
-    if (hash(vec2(c, 21.0 + fk)) < 0.3) continue;
+    if (hash(vec2(c, 21.0 + fk)) < 0.6) continue;
     float tx = (c + 0.15 + 0.7 * hash(vec2(c, 9.1 + fk))) * gw;
     vec2 root = vec2(tx, hillHeight(tx, fk) - 0.003);
     float len = (0.013 + 0.010 * hash(vec2(c, 2.4 + fk))) * (0.8 + 0.2 * fk);
@@ -194,6 +194,39 @@ vec3 hillDetails(vec3 col, vec2 p, vec2 hp, float fk, vec3 base, float ground) {
     vec3 blade = mix(base * vec3(0.86, 0.76, 0.82), min(base * 1.1 + 0.06, vec3(1.0)), smoothstep(root.y, root.y + len, hp.y));
     col = mix(col, blade, 1.0 - smoothstep(-px, px, d));
     col = mix(col, INK, ink(d, p, 0.0011));
+  }
+  return col;
+}
+
+// Tufts of grass dotted down a hill's slope, scattered on a jittered grid that follows the hill.
+vec3 hillTufts(vec3 col, vec2 p, vec2 hp, float fk, vec3 ground) {
+  float scale = 0.8 + 0.2 * fk;
+  vec2 size = vec2(0.075, 0.045) * scale;
+  vec2 cell = floor(vec2(hp.x, hillHeight(hp.x, fk) - hp.y) / size);
+  for (int ox = -1; ox <= 1; ox++) {
+    for (int oy = -1; oy <= 1; oy++) {
+      vec2 c = cell + vec2(float(ox), float(oy));
+      // The top row is left to the grass along the crest.
+      if (c.y < 1.0 || hash(c + vec2(31.0 + fk, 7.0)) < 0.86) continue;
+      float tx = (c.x + 0.15 + 0.7 * hash(c + vec2(4.1, fk))) * size.x;
+      float len = (0.010 + 0.008 * hash(c + vec2(2.4, fk))) * scale;
+      if (abs(hp.x - tx) > len * 1.2) continue;
+      vec2 root = vec2(tx, hillHeight(tx, fk) - (c.y + 0.2 + 0.6 * hash(c + vec2(fk, 8.3))) * size.y);
+      if (hp.y > root.y + len * 1.2 || hp.y < root.y - 0.004) continue;
+      float sway = sin(uTime * 1.7 + c.x * 0.9 + c.y * 1.3 + fk) * 0.14;
+      float d = 1e5;
+      for (int b = 0; b < 3; b++) {
+        float fb = float(b) - 1.0;
+        float angle = fb * 0.42 + sway;
+        vec2 a = root + vec2(fb * 0.0024, 0.0);
+        vec2 tip = a + vec2(sin(angle), cos(angle)) * len * (fb == 0.0 ? 1.0 : 0.72);
+        d = min(d, sdBlade(hp, a, tip, 0.0022));
+      }
+      d += wobble(p) * 0.3;
+      vec3 blade = mix(ground * vec3(0.84, 0.74, 0.8), min(ground * 1.12 + 0.05, vec3(1.0)), smoothstep(root.y, root.y + len, hp.y));
+      col = mix(col, blade, 1.0 - smoothstep(-px, px, d));
+      col = mix(col, INK, ink(d, p, 0.001));
+    }
   }
   return col;
 }
@@ -275,6 +308,9 @@ void main() {
       hill = mix(hill, base * vec3(0.80, 0.70, 0.78), smoothstep(0.08, 0.32, below));
       hill = mix(hill, hill * 0.82, hatch(p + fk * 0.37, 120.0, 0.001) * smoothstep(0.05, 0.16, below) * 0.7);
       col = mix(col, hill, 1.0 - smoothstep(-px, px, d));
+      // Grass on the slope, skipped where the next hill will cover it anyway.
+      float next = fk < 1.5 ? hillHeight(p.x + uLook.x * (0.018 + 0.012 * fk), fk + 1.0) : -1e5;
+      if (below > 0.012 && p.y > next - 0.03) col = hillTufts(col, p, vec2(x, p.y), fk, hill);
       col = mix(col, INK, ink(d, p, 0.0026));
     }
     if (d > -0.02 && d < 0.07) col = hillDetails(col, p, vec2(x, p.y), fk, base, d);
