@@ -12,6 +12,7 @@ const { planBulkUpload } = await import(url(compile(planSource)));
 const workerSource = (await readFile(new URL("../src/lib/bulk-track-upload.ts", import.meta.url), "utf8"))
   .replace('"@/lib/track-upload"', JSON.stringify(trackUpload))
   .replace('import { uploadStorageFile } from "@/lib/storage-upload";', 'const uploadStorageFile = async (client,bucket,path,file,contentType) => { const {error} = await client.storage.from(bucket).upload(path,file,{contentType,upsert:false}); if(error) throw new Error(error.message); };')
+  .replace('import { wavTo24Bit } from "@/lib/wav-24bit";', 'const wavTo24Bit = async file => /\\.wav$/i.test(file.name) ? { ...file, prepared: true } : file;')
   .replace('import { createBrowserSupabaseClient } from "@/lib/supabase/browser";', 'const createBrowserSupabaseClient = () => globalThis.bulkFixture.client;')
   .replace('import { saveTrack } from "@/app/admin/actions";', 'const saveTrack = (...args) => globalThis.bulkFixture.save(...args);')
   .replace('await import("@/lib/wav-to-mp3")', '({ wavToMp3: globalThis.bulkFixture.convert })');
@@ -81,6 +82,7 @@ test("bulk WAV upload uses a full-length public preview and saves private lease 
   assert.equal(f.uploads.find(upload => upload.bucket === "track-previews").file.name, "beat.mp3");
   assert.equal(f.uploads.find(upload => upload.bucket === "track-previews").file, f.uploads.find(upload => upload.bucket === "purchased-beats" && upload.file.name === "beat.mp3").file);
   assert.deepEqual(f.uploads.filter(upload => upload.bucket === "purchased-beats").map(upload => upload.file.name).sort(), ["beat.mp3", "beat.wav"]);
+  assert.equal(f.uploads.find(upload => upload.file.name === "beat.wav").file.prepared, true, "the WAV is prepared (32-bit → 24-bit) before upload");
   const [track, download, , leases] = f.saves[0];
   assert.equal(track.preview_start_seconds, 0);
   assert.equal(track.title, "beat"); assert.equal(track.duration_seconds, 137);

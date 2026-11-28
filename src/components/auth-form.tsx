@@ -27,12 +27,12 @@ function Form({ mode, configured, onReset }: { mode: Mode; configured: boolean; 
   );
 }
 
-export function AuthForm({ configured, mode: initialMode = "login", confirmationError = false }: { configured: boolean; mode?: Mode; confirmationError?: boolean }) {
+export function AuthForm({ configured, mode: initialMode = "login", confirmationError = false, panel = false }: { configured: boolean; mode?: Mode; confirmationError?: boolean; panel?: boolean }) {
   const [mode, setMode] = useState(initialMode);
   return (
-    <div className="auth-card">
+    <div className={panel ? "auth-card sky-glass" : "auth-card"}>
       <h1 id="auth-title">{labels[mode]}</h1>
-      <p className="auth-intro">{mode === "reset" ? "We'll send you a link to set a new password." : mode === "password" ? "Choose a new password for your account." : "Your purchased beats. Always here."}</p>
+      <p className="auth-intro">{mode === "reset" ? "We'll send you a link to set a new password." : mode === "password" ? "Choose a new password for your account." : mode === "signup" ? "Create an account to save your purchases." : "Sign in to save your purchases."}</p>
       {confirmationError && <p className="auth-error" role="alert">That confirmation link has expired or was opened in a different browser. Try signing in, or request a password reset.</p>}
       <Form key={mode} mode={mode} configured={configured} onReset={() => setMode("reset")} />
       {(mode === "login" || mode === "signup") ? (

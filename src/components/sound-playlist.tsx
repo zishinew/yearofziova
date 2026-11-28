@@ -48,7 +48,7 @@ function TrackRow({ track, kind }: { track: Beat; kind: "beats" | "loops" }) {
 }
 export function SoundPlaylist({ kind, tracks, loadError = false }: { kind: "beats" | "loops"; tracks: Beat[]; loadError?: boolean }) {
   const title = kind === "beats" ? "Beat Vault" : "Loop Kit";
-  return <section className={kind === "beats" ? "sound-playlist beat-playlist" : "sound-playlist"} aria-label={title} data-sky-clear="">
+  return <section className={kind === "beats" ? "sound-playlist beat-playlist" : "sound-playlist"} aria-label={title}>
     <div className="playlist-heading"><h1>{title}</h1>
       <p className="playlist-note">{kind === "beats"
         ? "got music? dm me on instagram or discord! if i mess with it, i might hook you up with a free beat."

@@ -20,7 +20,7 @@ export function AuthDialog({ children, intercepted = false }: { children: ReactN
   }, []);
 
   return (
-    <dialog ref={dialog} className="auth-dialog" aria-labelledby="auth-title"
+    <dialog ref={dialog} className="auth-dialog sky-glass" aria-labelledby="auth-title"
       onCancel={(event) => { event.preventDefault(); dismiss(); }}
       onClick={(event) => {
         if (event.target !== event.currentTarget) return;

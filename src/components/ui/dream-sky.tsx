@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { DEFAULT_FLOWER, FLOWER_GRID, FLOWER_ROOT, designBounds, flowerScale, freeSpot, gardenHill, paintFlower, type FlowerDesign, type GardenFlower, type GardenSpot } from "@/lib/garden";
+import { GARDEN_PAGE_TARGET, garden } from "@/lib/garden-store";
 
 /*
   DreamSky — a hand-drawn cartoon sky painted in one fragment shader.
   Brushy pink gradient, sun rays fanning out from the eye logo, cel-shaded
   clouds and rolling hills with wobbly ink outlines that "boil" a few times a
-  second like traditional animation, plus swaying heart flowers on the hill.
+  second like traditional animation. Flowers that visitors build and plant grow on
+  the hills in a second pass that draws each one as a swaying quad, tucked behind
+  any hill in front of it.
 */
 
 const vertexSource = "attribute vec2 position; void main() { gl_Position = vec4(position, 0.0, 1.0); }";
 
-const fragmentSource = /* glsl */ `
+const sharedSource = /* glsl */ `
 precision highp float;
 
 uniform vec2 uRes;
@@ -20,11 +24,8 @@ uniform float uBoil;
 uniform vec3 uFocus;
 uniform float uDock;
 uniform vec2 uLook;
-uniform vec4 uClear[2];
-uniform float uClearMix;
 uniform float uWake;
 
-const vec3 INK = vec3(0.235, 0.035, 0.105);
 float px;
 vec2 bo;
 
@@ -53,17 +54,48 @@ float fbm(vec2 p) {
   return v;
 }
 
+// Night while the sun sleeps. When it wakes, daylight spreads out from it in a
+// widening ring with a warm dawn glow on its leading edge. \`starLight\` only shows at night.
+vec3 nightGrade(vec3 col, vec2 p, vec2 focus, float focusRadius, vec3 starLight) {
+  if (uWake >= 1.0) return col;
+  float w = uWake * uWake * (3.0 - 2.0 * uWake);
+  float reach = mix(-0.3, 2.4, w);
+  float fromSun = length(p - focus) + (noise(p * 4.0 + bo * 0.05) - 0.5) * 0.06;
+  float day = 1.0 - smoothstep(reach - 0.3, reach, fromSun);
+  // Night is a moonlit navy: brightness maps from deep midnight to pale moonlight blue.
+  float lum = dot(col, vec3(0.3, 0.59, 0.11));
+  vec3 night = mix(vec3(0.016, 0.03, 0.085), vec3(0.34, 0.42, 0.64), pow(lum, 2.4)) + starLight;
+  // Moonlit halo around the sleeping sun.
+  night += vec3(0.2, 0.26, 0.4) * exp(-pow(length(p - focus) / max(focusRadius * 3.2, 0.05), 2.0));
+  col = mix(night, col, day);
+  float dawn = smoothstep(reach - 0.55, reach - 0.18, fromSun) * (1.0 - smoothstep(reach - 0.18, reach + 0.04, fromSun));
+  return col + vec3(1.0, 0.66, 0.48) * dawn * 0.45 * (1.0 - w * w);
+}
+
+// Lines shift slightly with every redrawn "frame" of the boil.
+float wobble(vec2 p) {
+  return (noise(p * 7.0 + bo) - 0.5) * 0.007 + (noise(p * 23.0 - bo) - 0.5) * 0.0022;
+}
+
+// Hills stay low so the text above them sits on open sky.
+float hillHeight(float x, float k) {
+  float base = mix(-0.24, -0.35, k * 0.5) - uDock * mix(0.10, 0.16, k * 0.5);
+  return base
+    + 0.040 * sin(x * (2.3 + k * 0.9) + k * 2.1)
+    + 0.022 * sin(x * (5.1 - k * 1.3) + 1.3 + k)
+    + 0.007 * sin(x * 13.0 + k * 4.0);
+}
+`;
+
+const fragmentSource = /* glsl */ `${sharedSource}
+const vec3 INK = vec3(0.235, 0.035, 0.105);
+
 float smin(float a, float b, float k) {
   float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
   return mix(b, a, h) - k * h * (1.0 - h);
 }
 
 float smax(float a, float b, float k) { return -smin(-a, -b, k); }
-
-// Lines shift slightly with every redrawn "frame" of the boil.
-float wobble(vec2 p) {
-  return (noise(p * 7.0 + bo) - 0.5) * 0.007 + (noise(p * 23.0 - bo) - 0.5) * 0.0022;
-}
 
 // An ink stroke whose weight swells and thins like a pressed brush pen.
 float ink(float d, vec2 p, float width) {
@@ -77,21 +109,6 @@ float hatch(vec2 p, float density, float weight) {
   return 1.0 - smoothstep(weight - px, weight + px, dist);
 }
 
-float sdSegment(vec2 p, vec2 a, vec2 b) {
-  vec2 pa = p - a;
-  vec2 ba = b - a;
-  float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
-  return length(pa - ba * h);
-}
-
-float sdHeart(vec2 p) {
-  p.x = abs(p.x);
-  if (p.y + p.x > 1.0) return length(p - vec2(0.25, 0.75)) - 0.35355;
-  vec2 a = p - vec2(0.0, 1.0);
-  vec2 b = p - 0.5 * max(p.x + p.y, 0.0);
-  return sqrt(min(dot(a, a), dot(b, b))) * sign(p.x - p.y);
-}
-
 float cloudShape(vec2 q, float s, float seed) {
   float d = 1e5;
   for (int j = 0; j < 5; j++) {
@@ -103,33 +120,6 @@ float cloudShape(vec2 q, float s, float seed) {
     d = smin(d, length(q - center) - radius, 0.05 * s);
   }
   return smax(d, -q.y - 0.02 * s, 0.05 * s);
-}
-
-// Distance from one text area on the page (huge when there is none).
-float rectDistance(vec2 p, vec4 r) {
-  if (r.z <= r.x) return 10.0;
-  vec2 lo = (r.xy - 0.5 * uRes) * px;
-  vec2 hi = (r.zw - 0.5 * uRes) * px;
-  vec2 d = abs(p - (lo + hi) * 0.5) - (hi - lo) * 0.5;
-  return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
-}
-
-float textDistance(vec2 p) {
-  return min(rectDistance(p, uClear[0]), rectDistance(p, uClear[1]));
-}
-
-// 0 inside the text area (plus a soft margin), 1 well clear of it.
-float clearOfText(vec2 p) {
-  return mix(1.0, smoothstep(0.0, 0.08, textDistance(p)), uClearMix);
-}
-
-// Hills stay low so the text above them sits on open sky.
-float hillHeight(float x, float k) {
-  float base = mix(-0.24, -0.35, k * 0.5) - uDock * mix(0.10, 0.16, k * 0.5);
-  return base
-    + 0.040 * sin(x * (2.3 + k * 0.9) + k * 2.1)
-    + 0.022 * sin(x * (5.1 - k * 1.3) + 1.3 + k)
-    + 0.007 * sin(x * 13.0 + k * 4.0);
 }
 
 vec3 hillColor(float k) {
@@ -220,8 +210,6 @@ void main() {
   float yy = p.y + (drift - 0.5) * 0.12;
   vec3 col = mix(vec3(1.0, 0.83, 0.77), vec3(1.0, 0.50, 0.64), smoothstep(-0.42, 0.02, yy));
   col = mix(col, vec3(0.87, 0.20, 0.38), smoothstep(0.02, 0.52, yy));
-  // The sky deepens to raspberry behind the about text so white type reads.
-  col = mix(col, vec3(0.87, 0.24, 0.42), 0.6 * uClearMix * (1.0 - smoothstep(-0.02, 0.32, textDistance(p))));
   float strokes = fbm(vec2(p.x * 2.5 + p.y * 0.6, p.y * 22.0) + drift * 2.0);
   col *= 0.95 + 0.10 * strokes;
 
@@ -268,8 +256,8 @@ void main() {
     vec3 cloud = mix(vec3(1.0, 0.965, 0.95), vec3(1.0, 0.78, 0.85), shade);
     cloud = mix(cloud, cloud * vec3(0.92, 0.78, 0.85), shade * hatch(p, 150.0, 0.0011));
     cloud = mix(cloud, vec3(1.0), rim * (1.0 - shade) * 0.75);
-    // Clouds never sit behind text: they fade around the about text and on catalog pages.
-    float cloudFade = (1.0 - 0.85 * uDock) * clearOfText(p);
+    // Clouds soften on catalog pages, where the sun docks in the corner.
+    float cloudFade = 1.0 - 0.85 * uDock;
     col = mix(col, mix(col, cloud, mix(0.72, 1.0, depth) * cloudFade), 1.0 - smoothstep(-px, px, d));
     col = mix(col, INK, ink(d, p, 0.0022 * mix(0.7, 1.0, depth)) * mix(0.55, 1.0, depth) * cloudFade);
   }
@@ -287,74 +275,21 @@ void main() {
       hill = mix(hill, base * vec3(0.80, 0.70, 0.78), smoothstep(0.08, 0.32, below));
       hill = mix(hill, hill * 0.82, hatch(p + fk * 0.37, 120.0, 0.001) * smoothstep(0.05, 0.16, below) * 0.7);
       col = mix(col, hill, 1.0 - smoothstep(-px, px, d));
-      // Hill outlines fade to a whisper where they pass behind text.
-      col = mix(col, INK, ink(d, p, 0.0026) * mix(0.15, 1.0, clearOfText(p)));
+      col = mix(col, INK, ink(d, p, 0.0026));
     }
-    // Grass and bushes stay out from behind text.
-    if (d > -0.02 && d < 0.07) col = mix(col, hillDetails(col, p, vec2(x, p.y), fk, base, d), clearOfText(p));
+    if (d > -0.02 && d < 0.07) col = hillDetails(col, p, vec2(x, p.y), fk, base, d);
   }
-
-  // Hearts and daisies swaying on the front hill, kept clear of text.
-  vec3 beforeFlowers = col;
-  float hx = p.x + uLook.x * 0.03;
-  vec2 hp = vec2(hx, p.y);
-  float cellWidth = 0.075;
-  float column = floor(hx / cellWidth);
-  for (int o = -1; o <= 1; o++) {
-    float c = column + float(o);
-    float pick = hash(vec2(c, 4.4));
-    if (pick < 0.35) continue;
-    float fx = (c + 0.2 + 0.6 * hash(vec2(c, 1.1))) * cellWidth;
-    vec2 root = vec2(fx, hillHeight(fx, 2.0) - 0.014 - 0.07 * hash(vec2(c, 7.7)));
-    float sway = sin(uTime * 1.6 + c * 1.3) * 0.2;
-    float stemLength = 0.028 + 0.014 * hash(vec2(c, 3.9));
-    vec2 head = root + vec2(sin(sway), cos(sway)) * stemLength;
-    col = mix(col, INK, 1.0 - smoothstep(0.0012 - px, 0.0012 + px, sdSegment(hp, root, head)));
-    float size = 0.010 + 0.004 * hash(vec2(c, 8.1));
-    vec2 local = hp - head;
-    float flower;
-    vec3 petal;
-    if (pick > 0.68) {
-      float tilt = sway * 0.6;
-      local = mat2(cos(tilt), -sin(tilt), sin(tilt), cos(tilt)) * local;
-      flower = sdHeart(local / size + vec2(0.0, 0.5)) * size;
-      petal = pick > 0.84 ? vec3(1.0, 0.95, 0.92) : vec3(1.0, 0.56, 0.72);
-    } else {
-      float a = atan(local.y, local.x) + uTime * 0.3;
-      flower = length(local) - size * (0.78 + 0.24 * cos(5.0 * a));
-      petal = vec3(1.0, 0.96, 0.93);
-    }
-    flower += wobble(p) * 0.4;
-    col = mix(col, petal, 1.0 - smoothstep(-px, px, flower));
-    if (pick <= 0.68) col = mix(col, vec3(1.0, 0.72, 0.42), 1.0 - smoothstep(size * 0.34 - px, size * 0.34 + px, length(local)));
-    col = mix(col, INK, ink(flower, p, 0.0016));
-  }
-  col = mix(beforeFlowers, col, clearOfText(p));
 
   // A deeper rose behind catalog pages keeps white text readable.
   col = mix(col, col * vec3(0.72, 0.5, 0.6), uDock);
 
-  // Night while the sun sleeps. When it wakes, daylight spreads out from it in a
-  // widening ring with a warm dawn glow on its leading edge.
   if (uWake < 1.0) {
-    float w = uWake * uWake * (3.0 - 2.0 * uWake);
-    float reach = mix(-0.3, 2.4, w);
-    float fromSun = length(p - focus) + (noise(p * 4.0 + bo * 0.05) - 0.5) * 0.06;
-    float day = 1.0 - smoothstep(reach - 0.3, reach, fromSun);
-    // Night is a moonlit navy: brightness maps from deep midnight to pale moonlight blue.
-    float lum = dot(col, vec3(0.3, 0.59, 0.11));
-    vec3 night = mix(vec3(0.016, 0.03, 0.085), vec3(0.34, 0.42, 0.64), pow(lum, 2.4));
     // Stars above the hills.
     vec2 starCell = floor(p * 26.0);
     vec2 starPos = (starCell + 0.2 + 0.6 * vec2(hash(starCell + 5.1), hash(starCell + 9.3))) / 26.0;
     float starOn = step(0.8, hash(starCell + 1.7)) * step(hillHeight(p.x, 0.0) + 0.03, p.y);
     float twinkle = 0.55 + 0.45 * sin(uTime * (1.5 + 2.0 * hash(starCell + 3.3)) + hash(starCell) * 6.28);
-    night += vec3(1.0, 0.93, 0.96) * starOn * twinkle * (1.0 - smoothstep(0.0, 0.0035, length(p - starPos)));
-    // Moonlit halo around the sleeping sun.
-    night += vec3(0.2, 0.26, 0.4) * exp(-pow(length(p - focus) / max(focusRadius * 3.2, 0.05), 2.0));
-    col = mix(night, col, day);
-    float dawn = smoothstep(reach - 0.55, reach - 0.18, fromSun) * (1.0 - smoothstep(reach - 0.18, reach + 0.04, fromSun));
-    col += vec3(1.0, 0.66, 0.48) * dawn * 0.45 * (1.0 - w * w);
+    col = nightGrade(col, p, focus, focusRadius, vec3(1.0, 0.93, 0.96) * starOn * twinkle * (1.0 - smoothstep(0.0, 0.0035, length(p - starPos))));
   }
 
   // Paper tooth and a soft vignette.
@@ -364,6 +299,97 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }
 `;
+
+// Planted flowers: one quad per drawing, read from an atlas, graded like the sky behind them.
+const flowerVertexSource = `
+attribute vec2 aPos;
+attribute vec2 aUv;
+attribute vec3 aInfo;
+uniform vec2 uRes;
+varying vec2 vUv;
+varying vec2 vP;
+varying float vCell;
+varying float vAlpha;
+varying float vHill;
+void main() {
+  vP = aPos;
+  vUv = aUv;
+  vCell = aInfo.x;
+  vAlpha = aInfo.y;
+  vHill = aInfo.z;
+  gl_Position = vec4(aPos.x * 2.0 * uRes.y / uRes.x, aPos.y * 2.0, 0.0, 1.0);
+}`;
+
+const flowerFragmentSource = /* glsl */ `${sharedSource}
+uniform sampler2D uAtlas;
+varying vec2 vUv;
+varying vec2 vP;
+varying float vCell;
+varying float vAlpha;
+varying float vHill;
+const float GRID = ${2048 / 128}.0;
+
+void main() {
+  px = 1.0 / uRes.y;
+  float boilStep = mod(uBoil, 4.0);
+  bo = vec2(hash(vec2(boilStep, 1.3)), hash(vec2(2.7, boilStep))) * 50.0;
+  // The drawing boils with the rest of the sky.
+  vec2 uv = clamp(vUv + (vec2(noise(vP * 70.0 + bo), noise(vP * 70.0 - bo)) - 0.5) * 0.02, 0.004, 0.996);
+  vec2 cell = vec2(mod(vCell, GRID), floor(vCell / GRID));
+  vec4 tex = texture2D(uAtlas, (cell + uv) / GRID);
+  float alpha = tex.a * vAlpha;
+  // Flowers on the back hills tuck in behind the hills in front, ink lines and all.
+  for (int k = 1; k < 3; k++) {
+    float fk = float(k);
+    if (fk < vHill + 0.5) continue;
+    float d = vP.y - hillHeight(vP.x + uLook.x * (0.006 + 0.012 * fk), fk) + wobble(vP + fk);
+    alpha *= smoothstep(0.0032, 0.0032 + 1.5 * px, d);
+  }
+  if (alpha < 0.004) discard;
+  vec3 col = tex.rgb / max(tex.a, 0.0001);
+  col = mix(col, col * vec3(0.72, 0.5, 0.6), uDock);
+  vec2 focus = (uFocus.xy - 0.5 * uRes) * px;
+  col = nightGrade(col, vP, focus, uFocus.z * px, vec3(0.0));
+  vec2 screen = gl_FragCoord.xy / uRes - 0.5;
+  col *= 1.0 - 0.28 * dot(screen, screen);
+  gl_FragColor = vec4(col * alpha, alpha);
+}`;
+
+const ATLAS_SIZE = 2048;
+const ATLAS_CELL = 128;
+const ATLAS_GRID = ATLAS_SIZE / ATLAS_CELL;
+const PREVIEW_CELL = ATLAS_GRID * ATLAS_GRID - 1;
+const ROOT_LIFT = 1 - FLOWER_ROOT.y / FLOWER_GRID;
+const FLOAT_PER_VERTEX = 7;
+const FLOAT_PER_FLOWER = FLOAT_PER_VERTEX * 6;
+/** Where the front hill's slope ends, just above the bottom of the screen. */
+const FRONT_FOOT = -0.458;
+
+/** A hill's crest, exactly as the shader draws it (hill 0 is at the back, 2 at the front). */
+function hillCrest(x: number, hill: number, dock: number) {
+  return -0.24 - 0.055 * hill - dock * (0.1 + 0.03 * hill)
+    + 0.04 * Math.sin(x * (2.3 + hill * 0.9) + hill * 2.1)
+    + 0.022 * Math.sin(x * (5.1 - hill * 1.3) + 1.3 + hill)
+    + 0.007 * Math.sin(x * 13 + hill * 4);
+}
+
+/** How far each hill slides as the view leans, as the shader does it. */
+const hillShift = (hill: number) => 0.006 + 0.012 * hill;
+
+/** Where a flower's stem meets its hill, in sky units. */
+function flowerRoot(x: number, depth: number, aspect: number, dock: number, lookX: number) {
+  const { hill, slope } = gardenHill(depth);
+  const hillX = (x - 0.5) * aspect;
+  // A slope runs from just under its crest down to the next hill's crest (or the screen's foot).
+  // It's measured with the hills risen, so flowers sink along with their own hill.
+  const foot = hill === 2 ? FRONT_FOOT : hillCrest(hillX, hill + 1, 0);
+  const span = Math.max(hillCrest(hillX, hill, 0) - foot, 0);
+  return { hill, x: hillX - lookX * hillShift(hill), y: hillCrest(hillX, hill, dock) - 0.012 - slope * span, span };
+}
+
+type PlacedFlower = { flower: GardenFlower | null; hill: number; rootX: number; rootY: number; size: number; sway: number; bounds: ReturnType<typeof designBounds> };
+
+function seedOf(id: string) { return parseInt(id.replace(/-/g, "").slice(0, 8), 16) / 0xffffffff || 0.5; }
 
 function compile(gl: WebGLRenderingContext, type: number, source: string) {
   const shader = gl.createShader(type);
@@ -376,19 +402,250 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return null;
 }
 
-function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady: () => void) {
-  const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource);
-  const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource);
+function link(gl: WebGLRenderingContext, vertexText: string, fragmentText: string, attributes: string[]) {
+  const vertex = compile(gl, gl.VERTEX_SHADER, vertexText);
+  const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentText);
   const program = gl.createProgram();
-  const buffer = gl.createBuffer();
   if (vertex && fragment && program) {
     gl.attachShader(program, vertex);
     gl.attachShader(program, fragment);
+    attributes.forEach((name, index) => gl.bindAttribLocation(program, index, name));
     gl.linkProgram(program);
   }
   gl.deleteShader(vertex);
   gl.deleteShader(fragment);
-  if (!program || !buffer || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+  if (program && gl.getProgramParameter(program, gl.LINK_STATUS)) return program;
+  gl.deleteProgram(program);
+  return null;
+}
+
+type SkyFrame = { elapsed: number; boil: number; focus: number[]; dock: number; look: { x: number; y: number }; wake: number };
+
+/** Planted flowers: paints drawings into an atlas and draws them on the hills each frame. */
+function createGarden(gl: WebGLRenderingContext, canvas: HTMLCanvasElement) {
+  const program = link(gl, flowerVertexSource, flowerFragmentSource, ["aPos", "aUv", "aInfo"]);
+  const buffer = gl.createBuffer();
+  const texture = gl.createTexture();
+  if (!program || !buffer || !texture) {
+    gl.deleteProgram(program);
+    gl.deleteBuffer(buffer);
+    gl.deleteTexture(texture);
+    return null;
+  }
+  const uniform = (name: string) => gl.getUniformLocation(program, name);
+  const uniforms = { res: uniform("uRes"), time: uniform("uTime"), boil: uniform("uBoil"), focus: uniform("uFocus"), dock: uniform("uDock"), look: uniform("uLook"), wake: uniform("uWake") };
+  gl.useProgram(program);
+  gl.uniform1i(uniform("uAtlas"), 0);
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+
+  let atlas: CanvasRenderingContext2D | null = null;
+  const cells = new Map<string, number>();
+  const bounds = new Map<string, ReturnType<typeof designBounds>>();
+  let paintedFlowers: GardenFlower[] | null = null;
+  let paintedPreview: FlowerDesign | null = null;
+  let previewBounds = designBounds(DEFAULT_FLOWER);
+  let data = new Float32Array(FLOAT_PER_FLOWER * 16);
+  let placed: PlacedFlower[] = [];
+
+  function paintCell(cell: number, drawing: FlowerDesign, seed: number) {
+    atlas ??= document.createElement("canvas").getContext("2d");
+    if (!atlas) return;
+    if (atlas.canvas.width !== ATLAS_SIZE) atlas.canvas.width = atlas.canvas.height = ATLAS_SIZE;
+    const x = (cell % ATLAS_GRID) * ATLAS_CELL;
+    const y = Math.floor(cell / ATLAS_GRID) * ATLAS_CELL;
+    atlas.clearRect(x, y, ATLAS_CELL, ATLAS_CELL);
+    paintFlower(atlas, drawing, ATLAS_CELL, x, y, { seed });
+  }
+
+  /** Repaints the atlas only when the planted flowers or the flower being placed change. */
+  function sync() {
+    const { flowers, placing } = garden.get();
+    const preview = placing?.draft.drawing ?? null;
+    if (flowers === paintedFlowers && preview === paintedPreview) return;
+    const keep = new Set(flowers.map(flower => flower.id));
+    for (const id of cells.keys()) if (!keep.has(id)) { cells.delete(id); bounds.delete(id); }
+    const used = new Set(cells.values());
+    let next = 0;
+    for (const flower of flowers) {
+      if (cells.has(flower.id)) continue;
+      while (used.has(next)) next++;
+      if (next >= PREVIEW_CELL) break;
+      cells.set(flower.id, next);
+      used.add(next);
+      bounds.set(flower.id, designBounds(flower.drawing));
+      paintCell(next, flower.drawing, seedOf(flower.id));
+    }
+    if (preview && preview !== paintedPreview) {
+      paintCell(PREVIEW_CELL, preview, 0.37);
+      previewBounds = designBounds(preview);
+    }
+    paintedFlowers = flowers;
+    paintedPreview = preview;
+    if (!atlas) return;
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, atlas.canvas);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+
+  /** Sky units under a point in the window. */
+  function skyPoint(clientX: number, clientY: number) {
+    const rect = canvas.getBoundingClientRect();
+    const aspect = rect.width / rect.height;
+    return { x: ((clientX - rect.left) / rect.width - 0.5) * aspect, y: 0.5 - (clientY - rect.top) / rect.height, aspect, rect };
+  }
+
+  let lastFrame: SkyFrame | null = null;
+  let stepAside: { aim: GardenSpot; flowers: GardenFlower[]; spot: GardenSpot } | null = null;
+
+  /** Whether a point is hidden behind a hill in front of the given one. */
+  function behindHill(point: { x: number; y: number }, hill: number, frame: SkyFrame) {
+    for (let front = hill + 1; front < 3; front++) if (point.y < hillCrest(point.x + frame.look.x * hillShift(front), front, frame.dock)) return true;
+    return false;
+  }
+
+  /** The spot on the hills under a point in the window, as the flower being placed would take it. */
+  function spotAt(clientX: number, clientY: number) {
+    if (!lastFrame) return null;
+    const point = skyPoint(clientX, clientY);
+    // The front-most hill under the point; above them all, the back hill's crest.
+    for (let hill = 2; hill >= 0; hill--) {
+      const hillX = point.x + lastFrame.look.x * hillShift(hill);
+      if (hill > 0 && point.y > hillCrest(hillX, hill, lastFrame.dock)) continue;
+      const x = Math.min(0.98, Math.max(0.02, hillX / point.aspect + 0.5));
+      const root = flowerRoot(x, hill - 2, point.aspect, lastFrame.dock, lastFrame.look.x);
+      const slope = root.span ? Math.min(hill === 2 ? 1 : 0.999, Math.max(0, (root.y - point.y) / root.span)) : 0;
+      return { x, depth: hill - 2 + slope };
+    }
+    return null;
+  }
+  garden.setLocator(spotAt);
+
+  function layout(frame: SkyFrame, now: number) {
+    lastFrame = frame;
+    const { flowers, placing, born } = garden.get();
+    const aspect = canvas.clientWidth / canvas.clientHeight || 1;
+    const items: { flower: GardenFlower | null; x: number; depth: number; cell: number; alpha: number; grow: number; seed: number }[] = [];
+    for (const flower of flowers) {
+      const cell = cells.get(flower.id);
+      if (cell === undefined) continue;
+      const age = born[flower.id] === undefined ? 1 : Math.min(1, (now - born[flower.id]) / 900);
+      // Newly planted flowers spring up out of the ground.
+      const grow = age >= 1 ? 1 : 1 + 2.7 * (age - 1) ** 3 + 1.7 * (age - 1) ** 2;
+      items.push({ flower, x: flower.x, depth: flower.depth, cell, alpha: 1, grow, seed: seedOf(flower.id) });
+    }
+    if (placing) {
+      // The flower being placed follows the pointer, snapped onto the hill.
+      if (placing.pointer) placing.spot = spotAt(placing.pointer.x, placing.pointer.y) ?? placing.spot;
+      // It steps aside from flowers already growing there, just as it will when planted.
+      const aim = placing.spot ?? { x: 0.5, depth: 0.35 };
+      if (!stepAside || stepAside.aim.x !== aim.x || stepAside.aim.depth !== aim.depth || stepAside.flowers !== flowers) stepAside = { aim, flowers, spot: freeSpot(aim, flowers) };
+      const spot = stepAside.spot;
+      items.push({ flower: null, x: spot.x, depth: spot.depth, cell: PREVIEW_CELL, alpha: 0.78 + 0.12 * Math.sin(now / 260), grow: 1, seed: 0.3 });
+    }
+    items.sort((a, b) => a.depth - b.depth);
+    if (data.length < items.length * FLOAT_PER_FLOWER) data = new Float32Array(items.length * FLOAT_PER_FLOWER * 2);
+    placed = [];
+    let offset = 0;
+    for (const item of items) {
+      const root = flowerRoot(item.x, item.depth, aspect, frame.dock, frame.look.x);
+      const rootX = root.x;
+      const size = 0.15 * flowerScale(item.depth) * Math.max(item.grow, 0.001);
+      const sway = Math.sin(frame.elapsed * 1.3 + item.seed * 6.283) * 0.07;
+      const cos = Math.cos(sway), sin = Math.sin(sway);
+      const corner = (cx: number, cy: number) => {
+        const lx = cx * size, ly = cy * size;
+        data[offset++] = rootX + lx * cos - ly * sin;
+        data[offset++] = root.y + lx * sin + ly * cos;
+        data[offset++] = cx + 0.5;
+        data[offset++] = 1 - ROOT_LIFT - cy;
+        data[offset++] = item.cell;
+        data[offset++] = item.alpha;
+        data[offset++] = root.hill;
+      };
+      const top = 1 - ROOT_LIFT, bottom = -ROOT_LIFT;
+      corner(-0.5, bottom); corner(0.5, bottom); corner(0.5, top);
+      corner(-0.5, bottom); corner(0.5, top); corner(-0.5, top);
+      placed.push({ flower: item.flower, hill: root.hill, rootX, rootY: root.y, size, sway, bounds: item.flower ? bounds.get(item.flower.id)! : previewBounds });
+    }
+    return items.length;
+  }
+
+  function draw(frame: SkyFrame, now: number) {
+    sync();
+    const count = layout(frame, now);
+    if (!count || !atlas) return;
+    gl.useProgram(program);
+    gl.uniform2f(uniforms.res, canvas.width, canvas.height);
+    gl.uniform1f(uniforms.time, frame.elapsed);
+    gl.uniform1f(uniforms.boil, frame.boil);
+    gl.uniform3f(uniforms.focus, frame.focus[0], frame.focus[1], frame.focus[2]);
+    gl.uniform1f(uniforms.dock, frame.dock);
+    gl.uniform2f(uniforms.look, frame.look.x, frame.look.y);
+    gl.uniform1f(uniforms.wake, frame.wake);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, count * FLOAT_PER_FLOWER), gl.DYNAMIC_DRAW);
+    const stride = FLOAT_PER_VERTEX * 4;
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, stride, 0);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, stride, 8);
+    gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 16);
+    gl.enableVertexAttribArray(1);
+    gl.enableVertexAttribArray(2);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLES, 0, count * 6);
+    gl.disable(gl.BLEND);
+    gl.disableVertexAttribArray(1);
+    gl.disableVertexAttribArray(2);
+  }
+
+  /** The front-most planted flower under a point in the window, with where its card goes. */
+  function flowerAt(clientX: number, clientY: number) {
+    const point = skyPoint(clientX, clientY);
+    for (let i = placed.length - 1; i >= 0; i--) {
+      const { flower, hill, rootX, rootY, size, sway, bounds: box } = placed[i];
+      if (!flower || (lastFrame && behindHill(point, hill, lastFrame))) continue;
+      const dx = point.x - rootX, dy = point.y - rootY;
+      const lx = (dx * Math.cos(sway) + dy * Math.sin(sway)) / size;
+      const ly = (-dx * Math.sin(sway) + dy * Math.cos(sway)) / size;
+      const u = lx + 0.5, v = 1 - ROOT_LIFT - ly;
+      if (u < box.left || u > box.right || v < box.top || v > box.bottom) continue;
+      // The card sits just above the top of the drawing.
+      const tipX = rootX + ((box.left + box.right) / 2 - 0.5) * size;
+      const tipY = rootY + (1 - ROOT_LIFT - box.top) * size;
+      return {
+        flower,
+        left: point.rect.left + (tipX / point.aspect + 0.5) * point.rect.width,
+        top: point.rect.top + (0.5 - tipY) * point.rect.height,
+      };
+    }
+    return null;
+  }
+
+  return {
+    draw,
+    flowerAt,
+    dispose() {
+      garden.setLocator(null);
+      gl.deleteProgram(program);
+      gl.deleteBuffer(buffer);
+      gl.deleteTexture(texture);
+      if (atlas) atlas.canvas.width = atlas.canvas.height = 0;
+    },
+  };
+}
+
+function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady: () => void) {
+  const program = link(gl, vertexSource, fragmentSource, ["position"]);
+  const buffer = gl.createBuffer();
+  if (!program || !buffer) {
     gl.deleteProgram(program);
     gl.deleteBuffer(buffer);
     onReady();
@@ -398,9 +655,8 @@ function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady:
   gl.useProgram(program);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-  const position = gl.getAttribLocation(program, "position");
-  gl.enableVertexAttribArray(position);
-  gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+  gl.enableVertexAttribArray(0);
+  const gardenLayer = createGarden(gl, canvas);
   const uniform = (name: string) => gl.getUniformLocation(program, name);
   const resolution = uniform("uRes");
   const time = uniform("uTime");
@@ -408,11 +664,8 @@ function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady:
   const focus = uniform("uFocus");
   const dockUniform = uniform("uDock");
   const lookUniform = uniform("uLook");
-  const clearUniform = uniform("uClear");
-  const clearMixUniform = uniform("uClearMix");
   const wakeUniform = uniform("uWake");
 
-  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const finePointer = window.matchMedia("(pointer: fine)").matches;
   let frame = 0;
   let previous = 0;
@@ -420,10 +673,7 @@ function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady:
   let elapsed = 18;
   let dock = 0;
   let ready = false;
-  let lastKey = "";
   let focusElement: Element | null = null;
-  let clearElements: Element[] = [];
-  let clearMix = 0;
   // Night (0) until the sleeping sun wakes, then day (1); -1 until the first frame.
   let wake = -1;
   let wakeStart = 0;
@@ -444,58 +694,32 @@ function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady:
     };
   }
 
-  // Up to two visible text areas the art keeps clear of, in canvas pixels.
-  function readClear() {
-    if (clearElements.some(element => !element.isConnected) || !clearElements.length) {
-      clearElements = Array.from(document.querySelectorAll("[data-sky-clear]"));
-    }
-    const scaleX = canvas.width / canvas.clientWidth;
-    const scaleY = canvas.height / canvas.clientHeight;
-    const rects: number[] = [];
-    for (const element of clearElements) {
-      if (rects.length === 8) break;
-      if (getComputedStyle(element).visibility === "hidden") continue;
-      const rect = element.getBoundingClientRect();
-      if (!rect.width) continue;
-      rects.push(rect.left * scaleX, canvas.height - rect.bottom * scaleY, rect.right * scaleX, canvas.height - rect.top * scaleY);
-    }
-    const visible = rects.length > 0;
-    while (rects.length < 8) rects.push(0);
-    return { rects, visible };
-  }
-
   function draw(delta: number) {
-    const still = motion.matches;
     const target = readFocus();
-    const clear = readClear();
-    const ease = still ? 1 : 1 - Math.exp(-delta * 3.2);
+    const ease = 1 - Math.exp(-delta * 3.2);
     dock += ((target.docked ? 1 : 0) - dock) * ease;
-    clearMix += ((clear.visible ? 1 : 0) - clearMix) * ease;
     // Sunrise runs on the wall clock, like the CSS transitions that warm the sun itself.
     if (target.asleep) {
       wake = 0;
       wakeStart = 0;
-    } else if (wake < 0 || still) wake = 1;
+    } else if (wake < 0) wake = 1;
     else if (wake < 1) {
       wakeStart ||= performance.now();
       wake = Math.min(1, (performance.now() - wakeStart) / 1500);
     }
-    look.x += (look.targetX - look.x) * (still ? 1 : 1 - Math.exp(-delta * 2.5));
-    look.y += (look.targetY - look.y) * (still ? 1 : 1 - Math.exp(-delta * 2.5));
-    if (still) {
-      const key = `${canvas.width}:${canvas.height}:${target.x.toFixed(1)}:${target.y.toFixed(1)}:${dock.toFixed(3)}:${clear.rects.map(v => v.toFixed(0)).join(",")}:${clearMix.toFixed(3)}:${wake}`;
-      if (key === lastKey && ready) return;
-      lastKey = key;
-    }
+    look.x += (look.targetX - look.x) * (1 - Math.exp(-delta * 2.5));
+    look.y += (look.targetY - look.y) * (1 - Math.exp(-delta * 2.5));
+    gl.useProgram(program);
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.uniform1f(time, elapsed);
-    gl.uniform1f(boil, still ? 0 : Math.floor(elapsed * 7));
+    gl.uniform1f(boil, Math.floor(elapsed * 7));
     gl.uniform3f(focus, target.x, target.y, target.radius);
     gl.uniform1f(dockUniform, dock);
     gl.uniform2f(lookUniform, look.x, look.y);
-    gl.uniform4fv(clearUniform, clear.rects);
-    gl.uniform1f(clearMixUniform, clearMix);
     gl.uniform1f(wakeUniform, Math.max(wake, 0));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gardenLayer?.draw({ elapsed, boil: Math.floor(elapsed * 7), focus: [target.x, target.y, target.radius], dock, look, wake: Math.max(wake, 0) }, performance.now());
     if (!ready) {
       ready = true;
       canvas.dataset.skyReady = "";
@@ -507,7 +731,7 @@ function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady:
     if (document.hidden) return;
     const delta = previous ? Math.min(now - previous, 100) / 1000 : 0;
     previous = now;
-    if (!motion.matches) elapsed += delta;
+    elapsed += delta;
     // Thirty frames a second keeps the hand-drawn feel and spares batteries.
     if (now - lastDraw >= 1000 / 31) {
       draw(lastDraw ? Math.min(now - lastDraw, 100) / 1000 : 0);
@@ -531,21 +755,45 @@ function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady:
     canvas.width = Math.max(1, Math.round(clientWidth * scale));
     canvas.height = Math.max(1, Math.round(clientHeight * scale));
     gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(program);
     gl.uniform2f(resolution, canvas.width, canvas.height);
-    lastKey = "";
     draw(0);
+  }
+
+  /** A planted flower under the pointer, unless the page itself is under it. */
+  function hovered(event: PointerEvent) {
+    if (!gardenLayer || garden.get().placing) return null;
+    if (event.target instanceof Element && event.target.closest(GARDEN_PAGE_TARGET)) return null;
+    return gardenLayer.flowerAt(event.clientX, event.clientY);
   }
 
   function point(event: PointerEvent) {
     if (event.pointerType !== "mouse") return;
     look.targetX = (event.clientX / window.innerWidth) * 2 - 1;
     look.targetY = 1 - (event.clientY / window.innerHeight) * 2;
+    const hit = hovered(event);
+    garden.setHover(hit && { ...hit, tapped: false });
   }
+
+  // On touch screens a tap on a flower shows its card instead.
+  let tapStart: { x: number; y: number } | null = null;
+  function pressed(event: PointerEvent) { tapStart = event.pointerType === "mouse" ? null : { x: event.clientX, y: event.clientY }; }
+  function released(event: PointerEvent) {
+    if (!tapStart || Math.hypot(event.clientX - tapStart.x, event.clientY - tapStart.y) > 12) return;
+    tapStart = null;
+    const hit = hovered(event);
+    if (hit) garden.setHover({ ...hit, tapped: true });
+    else if (garden.get().hover?.tapped) garden.setHover(null);
+  }
+  function left() { if (!garden.get().hover?.tapped) garden.setHover(null); }
 
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   document.addEventListener("visibilitychange", syncMotion);
   window.addEventListener("pointermove", point, { passive: true });
+  window.addEventListener("pointerdown", pressed, { passive: true });
+  window.addEventListener("pointerup", released, { passive: true });
+  document.documentElement.addEventListener("pointerleave", left);
   resize();
   syncMotion();
 
@@ -553,8 +801,12 @@ function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady:
     observer.disconnect();
     document.removeEventListener("visibilitychange", syncMotion);
     window.removeEventListener("pointermove", point);
+    window.removeEventListener("pointerdown", pressed);
+    window.removeEventListener("pointerup", released);
+    document.documentElement.removeEventListener("pointerleave", left);
     cancelAnimationFrame(frame);
     delete canvas.dataset.skyReady;
+    gardenLayer?.dispose();
     gl.deleteProgram(program);
     gl.deleteBuffer(buffer);
   };

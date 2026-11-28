@@ -1,6 +1,7 @@
 "use client";
 
 import { storedBeatWav, uploadStorageFile } from "@/lib/storage-upload";
+import { wavTo24Bit } from "@/lib/wav-24bit";
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import Link from "next/link";
 import { logout } from "@/app/auth/actions";
@@ -114,10 +115,11 @@ export function TrackForm({ kind, track, onSaved, onCancel }: {
       const uploaded: { bucket: string; path: string }[] = [];
       const id = track?.id || crypto.randomUUID();
       async function upload(field: string, bucket: string, types: Record<string, string>) {
-        const file = values.get(field);
-        if (!(file instanceof File) || !file.size) return null;
-        const ext = file.name.split(".").pop()?.toLowerCase() || "";
+        const chosen = values.get(field);
+        if (!(chosen instanceof File) || !chosen.size) return null;
+        const ext = chosen.name.split(".").pop()?.toLowerCase() || "";
         if (!types[ext]) throw new Error(`Unsupported ${field} format.`);
+        const file = await wavTo24Bit(chosen, setStatus);
         setStatus(`Uploading ${field}…`);
         const path = `${id}/${crypto.randomUUID()}.${ext}`;
         await uploadStorageFile(supabase, bucket, path, file, types[ext], setStatus);
@@ -254,14 +256,16 @@ export function AdminDashboard({ tracks, loadError }: { tracks: AdminTrack[]; lo
       finally { setDeleting(null); }
     });
   }
-  return <section className="admin-dashboard">
+  return <section className="admin-dashboard sky-glass">
     <div className="downloads-heading"><h1>Dashboard</h1><div className="admin-account-actions"><Link href="/admin/gift-codes" className="auth-text-link">Gift codes ↗</Link><Link href="/account/password" className="auth-text-link">Change password</Link><form action={logout}><button type="submit" className="auth-text-link">Sign out</button></form></div></div>
-    <div className="admin-tabs" role="group" aria-label="Catalog section">
-      <button type="button" disabled={bulkBusy} aria-pressed={kind === "beats"} onClick={() => { setKind("beats"); setEditing(null); }}>Beats</button>
-      <button type="button" disabled={bulkBusy} aria-pressed={kind === "loops"} onClick={() => { setKind("loops"); setEditing(null); }}>Loops</button>
+    <div className="admin-toolbar">
+      <div className="admin-tabs" role="group" aria-label="Catalog section">
+        <button type="button" disabled={bulkBusy} aria-pressed={kind === "beats"} onClick={() => { setKind("beats"); setEditing(null); }}>Beats</button>
+        <button type="button" disabled={bulkBusy} aria-pressed={kind === "loops"} onClick={() => { setKind("loops"); setEditing(null); }}>Loops</button>
+      </div>
+      {!loadError && <div className="admin-tabs" role="group" aria-label="Upload mode"><button type="button" disabled={bulkBusy} aria-pressed={!bulk} onClick={() => setBulk(false)}>Single upload</button><button type="button" disabled={bulkBusy} aria-pressed={bulk} onClick={() => { setBulk(true); setEditing(null); }}>Folder / bulk upload</button></div>}
     </div>
     {loadError ? <p className="auth-error" role="alert">Couldn’t load your tracks. Please refresh before uploading.</p> : <>
-      <div className="admin-upload-modes" role="group" aria-label="Upload mode"><button type="button" disabled={bulkBusy} aria-pressed={!bulk} onClick={() => setBulk(false)}>Single upload</button><button type="button" disabled={bulkBusy} aria-pressed={bulk} onClick={() => { setBulk(true); setEditing(null); }}>Folder / bulk upload</button></div>
       {bulk && <BulkUpload key={kind} kind={kind} onBusy={setBulkBusy} onCompleted={(count, published) => { setNotification(null); setBulkNotification({ count, kind, published }); }} />}
       <div className={`admin-layout${bulk ? " admin-layout-bulk" : ""}`}>
         {!bulk && <TrackForm key={`${kind}-${editing?.id || "new"}`} kind={kind} track={editing} onSaved={(track, created) => { setEditing(null); setBulkNotification(null); setNotification({ track, created }); }} onCancel={() => setEditing(null)} />}

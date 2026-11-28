@@ -111,6 +111,20 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
   }, [track, playing, cart.ownershipReady, ownsTrack, playInterruption, stopInterruption]);
   useEffect(() => () => stopInterruption(), [stopInterruption]);
 
+  // How far the playbar's controls reach up the screen (its top padding is see-through),
+  // so the home page can sit its links right on top of them.
+  const bar = useRef<HTMLElement>(null);
+  const showingBar = track !== null;
+  useEffect(() => {
+    const element = bar.current;
+    if (!showingBar || !element) return;
+    const measure = () => document.body.style.setProperty("--playbar-reach", `${element.offsetHeight - parseFloat(getComputedStyle(element).paddingTop)}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => { observer.disconnect(); document.body.style.removeProperty("--playbar-reach"); };
+  }, [showingBar]);
+
   // Site music: glacier loops in the background until a preview takes over.
   const music = useRef<HTMLAudioElement>(null);
   const [musicPlaying, setMusicPlaying] = useState(false);
@@ -200,7 +214,7 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
       onError={() => { setPlaying(false); setError("This track is unavailable. Please try again later."); }} />
     <audio ref={interruption} src="/buy-the-beat.wav" preload="auto" onEnded={stopInterruption} onError={stopInterruption} />
     <audio ref={music} src="/media/glacier.mp3" loop preload="none" onPlay={() => setMusicPlaying(true)} onPause={() => setMusicPlaying(false)} onError={() => setMusicPlaying(false)} />
-    {track && <section className="playbar" aria-label="Audio player">
+    {track && <section ref={bar} className="playbar" aria-label="Audio player">
       <div className="playbar-track">
         {track.coverArt ? <Image src={track.coverArt} alt="" width={44} height={44} className="playbar-cover" /> : <span className="playbar-cover playbar-cover-empty" aria-hidden="true"><Image src="/eye-thumb.png" alt="" width={96} height={57} /></span>}
         <div><p className="playbar-title">{track.title}</p><span>ziova</span></div>

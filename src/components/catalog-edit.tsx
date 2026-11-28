@@ -34,7 +34,7 @@ export function CatalogEdit({ id, title }: { id: string; title: string }) {
         } catch { setError("Couldn't load this track. Please try again."); }
       });
     }}>Edit</button>
-    {open && <dialog ref={dialog} className="cart-dialog catalog-edit-dialog" aria-label={`Edit ${title}`} onCancel={() => setOpen(false)}>
+    {open && <dialog ref={dialog} className="cart-dialog catalog-edit-dialog sky-glass" aria-label={`Edit ${title}`} onCancel={() => setOpen(false)}>
       {pending ? <p role="status">Loading editor…</p> : track ? <TrackForm key={track.id} kind={track.kind} track={track} onSaved={() => { setOpen(false); router.refresh(); }} onCancel={() => setOpen(false)} /> : <>
         <p className="auth-error" role="alert">{error}</p>
         <button type="button" className="auth-text-link" onClick={() => setOpen(false)}>Close</button>

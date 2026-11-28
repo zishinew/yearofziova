@@ -9,7 +9,7 @@ const shortRay = "M -9 -58 C -9.5 -66 -4 -73 0 -79 C 4 -73 9.5 -66 9 -58 C 3 -60
 // inside the eye opening, so only the pupil follows the pointer.
 export function EyeArt({ preload = false }: { preload?: boolean }) {
   return <span className="eye-art">
-    <span className="eye-iris-socket"><Image src="/eye-iris-2.png" alt="" width={246} height={246} preload={preload} unoptimized className="eye-iris" /></span>
+    <span className="eye-iris-socket"><Image src="/eye-iris-3.png" alt="" width={246} height={246} preload={preload} unoptimized className="eye-iris" /></span>
     <Image src="/eye-lids-2.png" alt="" width={720} height={430} preload={preload} unoptimized className="eye-mark" />
   </span>;
 }

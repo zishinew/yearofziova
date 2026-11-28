@@ -10,5 +10,5 @@ export default async function PasswordPage() {
   if (!supabase) redirect("/login");
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login/reset");
-  return <AccountShell><AuthForm configured mode="password" /></AccountShell>;
+  return <AccountShell><AuthForm configured mode="password" panel /></AccountShell>;
 }

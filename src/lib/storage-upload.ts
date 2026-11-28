@@ -30,7 +30,9 @@ export async function uploadStorageFile(client: SupabaseClient, bucket: string, 
         request.setHeader("authorization", `Bearer ${data.session.access_token}`);
       },
       onProgress: (sent, total) => onProgress(`Uploading ${file.name}… ${Math.round(sent / total * 100)}%`),
-      onError: problem => reject(new Error(`Couldn't upload ${file.name}: ${problem.message}`)),
+      onError: problem => reject(new Error(/response code: 413\b/.test(problem.message)
+        ? `Couldn't upload ${file.name}: at ${(file.size / 1e6).toFixed(1)} MB it's over the Supabase Storage upload size limit (50 MB on the Free plan; raise it under Storage → Settings).`
+        : `Couldn't upload ${file.name}: ${problem.message}`)),
       onSuccess: () => resolve(),
     });
     upload.start();

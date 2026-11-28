@@ -1,30 +1,19 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { DreamSky } from "@/components/ui/dream-sky";
 
 const SiteSessionContext = createContext({ entered: false, canvasReady: false });
 
-function subscribeMotion(callback: () => void) {
-  const query = window.matchMedia("(prefers-reduced-motion: reduce)");
-  query.addEventListener("change", callback);
-  return () => query.removeEventListener("change", callback);
-}
-
-export function useReducedMotion() {
-  return useSyncExternalStore(subscribeMotion, () => window.matchMedia("(prefers-reduced-motion: reduce)").matches, () => false);
-}
-
 // Hand-drawn lines "boil": the same wobble is redrawn about seven times a second,
 // in step with the clouds in the sky shader.
 function BoilFilter() {
-  const still = useReducedMotion();
   return <svg className="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
     <defs>
       <filter id="ziova-boil" x="-10%" y="-15%" width="120%" height="130%">
         <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="1" result="wobble">
-          {!still && <animate attributeName="seed" values="1;7;13;21" dur="0.57s" calcMode="discrete" repeatCount="indefinite" />}
+          <animate attributeName="seed" values="1;7;13;21" dur="0.57s" calcMode="discrete" repeatCount="indefinite" />
         </feTurbulence>
         <feDisplacementMap in="SourceGraphic" in2="wobble" scale="3.4" xChannelSelector="R" yChannelSelector="G" />
       </filter>

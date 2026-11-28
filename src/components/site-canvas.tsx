@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { startTransition, useEffect, useRef, useState, type CSSProperties } from "react";
 import { SocialLinks } from "@/components/social-links";
+import { PlantFlower } from "@/components/garden";
 import { PageTransition } from "@/components/page-transition";
-import { useReducedMotion, useSiteSession } from "@/components/site-session";
+import { useSiteSession } from "@/components/site-session";
 import { CartButton } from "@/components/shopping-cart";
 import { SoundPlaylist } from "@/components/sound-playlist";
 import { MusicToggle, usePlayback } from "@/components/audio-player";
@@ -69,7 +70,6 @@ function EyeLogo({ phase, asleep, docked, onHome, onWake, onSettle, onEntered }:
   phase: IntroPhase; asleep: boolean; docked: boolean; onHome: () => void; onWake: () => void; onSettle: () => void; onEntered: () => void;
 }) {
   const loading = phase !== "settled";
-  const still = useReducedMotion();
   const button = useRef<HTMLButtonElement>(null);
   const lid = useRef<HTMLSpanElement>(null);
   const timers = useRef(new Set<number>());
@@ -78,7 +78,7 @@ function EyeLogo({ phase, asleep, docked, onHome, onWake, onSettle, onEntered }:
   // The eye keeps watch over the pointer.
   useEffect(() => {
     const element = button.current;
-    if (!element || still) return;
+    if (!element) return;
     let frame = 0;
     let x = 0;
     let y = 0;
@@ -102,7 +102,7 @@ function EyeLogo({ phase, asleep, docked, onHome, onWake, onSettle, onEntered }:
       window.removeEventListener("pointermove", move);
       cancelAnimationFrame(frame);
     };
-  }, [still]);
+  }, []);
 
   useEffect(() => {
     const pending = timers.current;
@@ -116,7 +116,6 @@ function EyeLogo({ phase, asleep, docked, onHome, onWake, onSettle, onEntered }:
       { scale: "0.95 1.1", offset: 0.72 },
       { scale: "1 1" },
     ], { duration: 360, easing: "ease-out" });
-    if (still) return;
     const id = Date.now();
     const count = 10;
     // Stars fly out past the tips of the sun's rays.
@@ -223,17 +222,18 @@ export function SiteCanvas({ skipLoader = false, initialView = "home", beatTrack
           {view === "home" ? (
             <>
               <div className="home-top"><h1 className="home-wordmark"><Wordmark /></h1></div>
-              <div className="about-text" data-sky-clear="">
+              <div className="about-text">
                 <p>hey, i’m ziova! i’ve been producing since august of 2026 and i’m learning something new with every beat. inspired by waera, slayr, m8i, lucy bedroque, jackwya and more.</p>
                 <p>always down to work with new people, so hmu on discord or instagram below!</p>
               </div>
-              <div className="home-bottom"><div className="home-actions" data-sky-clear="">
+              <div className="home-bottom"><div className="home-actions">
                 <div className="vault-choices">
                   <button type="button" className="vault-link" onClick={() => navigate("beats")}>beat vault</button>
                   <button type="button" className="vault-link" onClick={() => navigate("loops")}>loop kit</button>
                 </div>
                 <SocialLinks />
-                <p className="about-note">p.s. made something with my loops or beats? send it my way, i love seeing it.</p>
+                <PlantFlower />
+                <p className="about-note">got music? dm me on instagram or discord! if i mess with it, i might hook you up with a free beat.</p>
               </div></div>
             </>
           ) : <SoundPlaylist key={view} kind={view} tracks={view === "beats" ? beatTracks : loopTracks} loadError={catalogError} />}
@@ -242,7 +242,7 @@ export function SiteCanvas({ skipLoader = false, initialView = "home", beatTrack
       {loading && (
         <div className={`loader-screen ${awaitingEntry ? "" : "loader-screen-leaving"}`}>
           <button type="button" className="entry-target" onClick={enter} disabled={!awaitingEntry}>
-            <span className="entry-prompt" data-sky-clear="">
+            <span className="entry-prompt">
               <span className="entry-text">click to enter</span>
               <span className="entry-hint">best with sound on</span>
             </span>

@@ -1,4 +1,5 @@
 import { uploadStorageFile } from "@/lib/storage-upload";
+import { wavTo24Bit } from "@/lib/wav-24bit";
 import { audioTypes, coverTypes, detuningFromText, parseTrackText, type AdminTrack } from "@/lib/track-upload";
 import { createBrowserSupabaseClient } from "@/lib/supabase/browser";
 import { saveTrack } from "@/app/admin/actions";
@@ -27,9 +28,10 @@ export async function uploadBulkTrack(track: BulkTrack, kind: "beats" | "loops",
   if (invalid) throw new Error(invalid);
   const client = createBrowserSupabaseClient();
   const uploaded: { bucket: string; path: string }[] = [];
-  async function upload(file: File, bucket: string, types: Record<string, string>) {
-    const extension = file.name.split(".").pop()?.toLowerCase() || "";
-    if (!types[extension]) throw new Error(`Unsupported file: ${file.name}`);
+  async function upload(chosen: File, bucket: string, types: Record<string, string>) {
+    const extension = chosen.name.split(".").pop()?.toLowerCase() || "";
+    if (!types[extension]) throw new Error(`Unsupported file: ${chosen.name}`);
+    const file = await wavTo24Bit(chosen, onProgress);
     onProgress(`Uploading ${file.name}…`);
     const path = `${track.id}/${crypto.randomUUID()}.${extension}`;
     await uploadStorageFile(client, bucket, path, file, types[extension], onProgress);

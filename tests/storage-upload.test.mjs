@@ -35,3 +35,11 @@ test("preview edits cannot fetch a private source without a matching authorized 
   await assert.rejects(storedBeatWav({from:table=>{assert.equal(table,"download_products"); return query}},"track"),/original WAV/);
   assert.deepEqual(filters,[["catalog_track_id","track"],["lease","wav"]]);
 });
+test("uploads over the Storage size limit say so plainly", async t => {
+  process.env.NEXT_PUBLIC_SUPABASE_URL ??= "https://test-project.supabase.co";
+  t.after(() => { delete globalThis.tusFixture; });
+  globalThis.tusFixture = class { constructor(file, config) { this.config = config; } start() { this.config.onError(new Error("tus: unexpected response while creating upload, originated from request (method: POST, response code: 413, response text: Maximum size exceeded , request id: n/a)")); } };
+  const client = { auth: { getSession: async () => ({ data: { session: { access_token: "token" } }, error: null }) } };
+  await assert.rejects(uploadStorageFile(client, "purchased-beats", "track/source.wav", { name: "glacier.wav", size: 63375872 }, "audio/wav", () => {}),
+    /Couldn't upload glacier\.wav: at 63\.4 MB it's over the Supabase Storage upload size limit/);
+});
