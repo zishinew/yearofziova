@@ -8,8 +8,8 @@ import type { Beat } from "@/data/beats";
 import { useCart } from "@/components/shopping-cart";
 import { guestOwnershipChanged, readGuestOwnedTracks } from "@/components/guest-purchase-sync";
 
-type Playback = { track: Beat | null; playing: boolean; play: (track: Beat) => void; playFile: (track: Beat, file: File) => void };
-const PlaybackContext = createContext<Playback>({ track: null, playing: false, play: () => {}, playFile: () => {} });
+type Playback = { track: Beat | null; playing: boolean; play: (track: Beat) => void; playFile: (track: Beat, file: File) => void; musicPlaying: boolean; startMusic: () => void; toggleMusic: () => void };
+const PlaybackContext = createContext<Playback>({ track: null, playing: false, play: () => {}, playFile: () => {}, musicPlaying: false, startMusic: () => {}, toggleMusic: () => {} });
 function time(seconds: number) {
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 }
@@ -111,9 +111,24 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
   }, [track, playing, cart.ownershipReady, ownsTrack, playInterruption, stopInterruption]);
   useEffect(() => () => stopInterruption(), [stopInterruption]);
 
+  // Site music: glacier loops in the background until a preview takes over.
+  const music = useRef<HTMLAudioElement>(null);
+  const [musicPlaying, setMusicPlaying] = useState(false);
+  function startMusic() {
+    const sound = music.current;
+    if (!sound) return;
+    if (audio.current && !audio.current.paused) { request.current++; stopInterruption(); audio.current.pause(); }
+    sound.volume = 0.55;
+    void sound.play().catch(() => setMusicPlaying(false));
+  }
+  function toggleMusic() {
+    if (music.current?.paused) startMusic();
+    else music.current?.pause();
+  }
   async function resume() {
     const player = audio.current;
     if (!player) return;
+    music.current?.pause();
     const ticket = ++request.current;
     setError("");
     try { await player.play(); }
@@ -177,16 +192,17 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
     setError("");
   }
   const shownLength = length || track?.durationSeconds || 0;
-  return <PlaybackContext.Provider value={{ track, playing, play, playFile }}>
+  return <PlaybackContext.Provider value={{ track, playing, play, playFile, musicPlaying, startMusic, toggleMusic }}>
     {children}
     <audio ref={audio} preload="metadata" onPlay={() => setPlaying(true)} onPause={() => { setPlaying(false); stopInterruption(); }} onEnded={() => setPlaying(false)}
       onLoadedMetadata={event => { const duration = event.currentTarget.duration; setLength(Number.isFinite(duration) ? duration : 0); }}
       onDurationChange={event => { const duration = event.currentTarget.duration; setLength(Number.isFinite(duration) ? duration : 0); }}
       onError={() => { setPlaying(false); setError("This track is unavailable. Please try again later."); }} />
     <audio ref={interruption} src="/buy-the-beat.wav" preload="auto" onEnded={stopInterruption} onError={stopInterruption} />
+    <audio ref={music} src="/media/glacier.mp3" loop preload="none" onPlay={() => setMusicPlaying(true)} onPause={() => setMusicPlaying(false)} onError={() => setMusicPlaying(false)} />
     {track && <section className="playbar" aria-label="Audio player">
       <div className="playbar-track">
-        {track.coverArt ? <Image src={track.coverArt} alt="" width={44} height={44} className="playbar-cover" /> : <span className="playbar-cover playbar-cover-empty" aria-hidden="true">♫</span>}
+        {track.coverArt ? <Image src={track.coverArt} alt="" width={44} height={44} className="playbar-cover" /> : <span className="playbar-cover playbar-cover-empty" aria-hidden="true"><Image src="/eye-thumb.png" alt="" width={96} height={57} /></span>}
         <div><p className="playbar-title">{track.title}</p><span>ziova</span></div>
       </div>
       <div className="playbar-transport">
@@ -203,3 +219,13 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
   </PlaybackContext.Provider>;
 }
 export function usePlayback() { return useContext(PlaybackContext); }
+
+export function MusicToggle() {
+  const { musicPlaying, toggleMusic } = usePlayback();
+  return <button type="button" className="music-toggle" aria-label="Site music" aria-pressed={musicPlaying} title={musicPlaying ? "Pause site music" : "Play site music"} onClick={toggleMusic}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M11 5 6 9H3v6h3l5 4Z" />
+      {musicPlaying ? <path d="M15.5 9a4 4 0 0 1 0 6M18.5 6a8 8 0 0 1 0 12" /> : <path d="m16 10 5 5m0-5-5 5" />}
+    </svg>
+  </button>;
+}

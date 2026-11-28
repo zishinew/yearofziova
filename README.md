@@ -27,7 +27,7 @@ The catalogs show a coming-soon state until tracks are added. A lease can only b
 
 ## Customer accounts and redownloads
 
-The header Account link opens email/password sign-in and signup in a card over the blurred current screen. Signup and password recovery switch inside the card. Escape, the close button, or the backdrop dismiss it and preserve the selected playlist. Direct `/login` and `/login/reset` links also show the card over the landing background. Signed-in customers continue to My Downloads to redownload purchased beats without looking up an order email. Signup may require a one-time email confirmation. The whole site uses the landing page's Courier monospace font.
+The header Account link opens email/password sign-in and signup in a card over the blurred current screen. Signup and password recovery switch inside the card. Escape, the close button, or the backdrop dismiss it and preserve the selected playlist. Direct `/login` and `/login/reset` links also show the card over the landing background. Signed-in customers continue to My Downloads to redownload purchased beats without looking up an order email. Signup may require a one-time email confirmation. The site pairs a hand-drawn cartoon backdrop with clean UI: the WebGL sky lives in `src/components/ui/dream-sky.tsx`, the lettered wordmark in `src/components/wordmark.tsx`, and text is set in Geist. Visitors click to enter, which starts the looping site music in `public/media/glacier.mp3`; playing a beat preview pauses it.
 
 ### Backend setup
 

@@ -152,5 +152,8 @@ export function CartButton() {
   const cart = useCart();
   const isAdmin = useAdminMode();
   if (isAdmin) return null;
-  return <button type="button" className="header-cart" onClick={cart.open}>Cart ({cart.items.length})</button>;
+  return <button type="button" className="header-cart" onClick={cart.open} aria-label={`Cart (${cart.items.length})`}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 4h2.4l2.3 10.6a1.6 1.6 0 0 0 1.6 1.3h7.9a1.6 1.6 0 0 0 1.6-1.2L20.6 8H6.4" /><circle cx="9.6" cy="19.6" r="1.3" /><circle cx="17" cy="19.6" r="1.3" /></svg>
+    <span className="cart-count" aria-hidden="true">{cart.items.length}</span>
+  </button>;
 }
