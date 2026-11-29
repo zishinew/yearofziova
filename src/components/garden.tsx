@@ -77,11 +77,23 @@ function FlowerIcon() {
  * Ink filters for the flower maker's paper: torn, wobbly edges and hand-drawn outlines that
  * boil like the sky, redrawn seven times a second.
  */
+/** Whether the paper UI's lines should boil: phones redraw every filtered layer on the CPU each
+ *  boil, which makes the maker lag, so there (and for reduced motion) the lines hold still. */
+const LIVELY_LINES = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
+function useLivelyLines() {
+  return useSyncExternalStore(
+    change => { const query = window.matchMedia(LIVELY_LINES); query.addEventListener("change", change); return () => query.removeEventListener("change", change); },
+    () => window.matchMedia(LIVELY_LINES).matches,
+    () => false,
+  );
+}
+
 function SketchFilters() {
-  const boil = (seeds: string) => <animate attributeName="seed" values={seeds} dur="0.571s" calcMode="discrete" repeatCount="indefinite" />;
+  const lively = useLivelyLines();
+  const boil = (seeds: string) => lively && <animate attributeName="seed" values={seeds} dur="0.571s" calcMode="discrete" repeatCount="indefinite" />;
   return <svg className="sketch-filters" width="0" height="0" aria-hidden="true" focusable="false">
     <filter id="sketch-paper" x="-4%" y="-4%" width="108%" height="108%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="4" seed="2">{boil("2;5;8;11")}</feTurbulence>
+      <feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="3" seed="2">{boil("2;5;8;11")}</feTurbulence>
       <feDisplacementMap in="SourceGraphic" scale="9" xChannelSelector="R" yChannelSelector="G" />
     </filter>
     <filter id="sketch-line" x="-10%" y="-20%" width="120%" height="140%">
@@ -254,19 +266,31 @@ function PlantDialog({ onClose, onPlant }: { onClose: () => void; onPlant: (draf
   }, []);
 
   // The preview boils like the sky: its lines are redrawn a little differently seven times a second.
+  // Each of the four boil frames is painted once per design and then just shown again.
   useEffect(() => {
     const canvas = pad.current;
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
+    const pictures = Array.from({ length: 4 }, () => Object.assign(document.createElement("canvas"), { width: canvas.width, height: canvas.height }));
+    const paintedFor: (FlowerDesign | null)[] = [null, null, null, null];
     let shownDesign: FlowerDesign | null = null, shownBoil = -1, frame = 0;
     const started = performance.now();
     const tick = (now: number) => {
-      const boil = Math.floor(((now - started) / 1000) * 7) % 4;
-      if (latest.current !== shownDesign || boil !== shownBoil) {
-        shownDesign = latest.current;
-        shownBoil = boil;
+      // The first frame's timestamp can come from just before the effect ran.
+      const boil = Math.floor((Math.max(0, now - started) / 1000) * 7) % 4;
+      const design = latest.current;
+      if (design !== shownDesign || boil !== shownBoil) {
+        const picture = pictures[boil];
+        const pen = picture.getContext("2d");
+        if (pen && paintedFor[boil] !== design) {
+          pen.clearRect(0, 0, picture.width, picture.height);
+          paintFlower(pen, design, picture.width, 0, 0, { seed, boil });
+          paintedFor[boil] = design;
+        }
         context.clearRect(0, 0, canvas.width, canvas.height);
-        paintFlower(context, shownDesign, canvas.width, 0, 0, { seed, boil });
+        context.drawImage(picture, 0, 0);
+        shownDesign = design;
+        shownBoil = boil;
       }
       frame = requestAnimationFrame(tick);
     };

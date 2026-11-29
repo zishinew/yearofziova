@@ -793,9 +793,11 @@ function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady:
     if (document.hidden) return;
     const delta = previous ? Math.min(now - previous, 100) / 1000 : 0;
     previous = now;
-    elapsed += delta;
-    // Thirty frames a second keeps the hand-drawn feel and spares batteries.
-    if (now - lastDraw >= 1000 / 31) {
+    // While a dialog covers the page the sky holds still, leaving the phone's power to the dialog.
+    const covered = document.querySelector("dialog[open]") !== null;
+    if (!covered) elapsed += delta;
+    // Thirty frames a second (twenty-four on phones) keeps the hand-drawn feel and spares batteries.
+    if (!covered && now - lastDraw >= 1000 / (finePointer ? 31 : 25)) {
       draw(lastDraw ? Math.min(now - lastDraw, 100) / 1000 : 0);
       lastDraw = now;
     }
