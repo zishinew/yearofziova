@@ -263,36 +263,15 @@ main[data-intro="entering"] *, main[data-intro="center"] * { animation-play-stat
   animation: rise-in 700ms var(--ease-settle) 380ms backwards;
 }
 .about-text p + p { margin-top: 0.65em; }
-/* "3 months" in the about text: inked and shaded like the wordmark, over a thin squiggle, boiling. */
-/* The hand font sits low on its baseline, so the word is lifted onto the paragraph's line without changing its height. */
-.producing { position: relative; top: -0.12em; display: inline-block; white-space: nowrap; }
-.producing-for { position: relative; font-family: var(--font-hand), var(--font-body), cursive; font-size: 1.06em; font-weight: 400; line-height: 1.2; cursor: help; filter: url(#ziova-boil-text); transition: translate 220ms var(--ease-spring); }
-/* Lettered like the wordmark's tubes, in three passes of the same text: the word itself is the ink
-   outline; over it, fine pencil hatching fills each letter; then cream fills it again nudged up and
-   to the left, so the hatching only shows along the lower-right edges, away from the light. */
-.producing-word {
-  position: relative;
-  display: inline-block;
-  letter-spacing: 0.03em;
-  color: #3c0a1b;
-  /* Sized in em so the inking keeps its weight at every text size. */
-  -webkit-text-stroke: 0.155em #3c0a1b;
-  filter: drop-shadow(0.06em 0.085em 0 #d90f47);
-}
-.producing-word::before, .producing-word::after {
-  content: attr(data-text) / "";
-  position: absolute;
-  inset: 0;
-  color: transparent;
-  -webkit-text-stroke: 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-}
-.producing-word::before { background-image: repeating-linear-gradient(38.7deg, #e47a9f 0 0.5px, #ffbdd0 0.5px 1.45px); }
-.producing-word::after { inset: -0.042em 0.036em 0.042em -0.036em; background-image: linear-gradient(#fffaf3 50%, #ffeef3); }
+/* "3 months" in the about text: handwritten over a thin squiggle, boiling. */
+.producing { position: relative; display: inline-block; white-space: nowrap; }
+/* Same size, line height and spacing as the words around it; only the hand differs. */
+.producing-for { position: relative; font-family: var(--font-hand), var(--font-body), cursive; font-size: inherit; font-weight: 400; line-height: inherit; letter-spacing: inherit; cursor: help; filter: url(#ziova-boil-text); transition: translate 220ms var(--ease-spring); }
+/* Flat handwriting: white like the rest of the paragraph, inside a thin ink line. */
+.producing-word { color: #fff; -webkit-text-stroke: 0.12em #3c0a1b; paint-order: stroke fill; }
 .producing-for:hover, .producing-for[aria-expanded="true"] { translate: 0 -1px; }
 .producing-for:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 4px; }
-.producing-line { position: absolute; left: -1px; bottom: -0.02em; width: calc(100% + 2px); height: 0.36em; overflow: visible; pointer-events: none; }
+.producing-line { position: absolute; left: -1px; bottom: 0.26em; width: calc(100% + 2px); height: 0.36em; overflow: visible; pointer-events: none; }
 
 /* The full count: a scrap of the flower maker's worn sketch paper, taped onto the sky above the words. */
 .producing-clock.paper {

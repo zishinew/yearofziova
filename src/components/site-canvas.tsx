@@ -68,9 +68,8 @@ function ProducingFor() {
       onBlur={() => { if (!hovering.current) setOpen(false); }}
       onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}
     >
-      {/* Lettered like the wordmark: cream inside a fine ink outline, hatched along the bottom,
-          over a red shade; the word and its squiggle boil together. */}
-      <span className="producing-word" data-text={headline}>{headline}</span>
+      {/* Handwritten in a thin ink line; the word and its squiggle boil together. */}
+      <span className="producing-word">{headline}</span>
       {/* A thin squiggle of red marker inside a fine ink outline. */}
       <svg className="producing-line" viewBox="0 0 80 8" preserveAspectRatio="none" aria-hidden="true">
         <g fill="none" strokeLinecap="round" strokeLinejoin="round">
