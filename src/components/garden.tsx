@@ -373,8 +373,10 @@ function PlantDialog({ onClose, onPlant }: { onClose: () => void; onPlant: (draf
       <div className="plant-nav">
         <button type="button" className="plant-back" disabled={!step} onClick={() => go(step - 1)}>back</button>
         {last
-          ? <button type="submit" form="plant-form" className="plant-next sketch">choose a spot</button>
-          : <button type="button" className="plant-next sketch" onClick={() => go(step + 1)}>next: {STEPS[step + 1].name}</button>}
+          // Separate keys keep these two buttons separate elements. Otherwise React turns the "next"
+          // button into the submit button during its own click, and that click submits the form.
+          ? <button key="plant" type="submit" form="plant-form" className="plant-next sketch">choose a spot</button>
+          : <button key="next" type="button" className="plant-next sketch" onClick={() => go(step + 1)}>next: {STEPS[step + 1].name}</button>}
       </div>
     </div>
     </div>
