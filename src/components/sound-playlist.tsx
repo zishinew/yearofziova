@@ -50,7 +50,7 @@ export function SoundPlaylist({ kind, tracks, loadError = false }: { kind: "beat
   const title = kind === "beats" ? "Beat Vault" : "Loop Kit";
   return <section className={kind === "beats" ? "sound-playlist beat-playlist" : "sound-playlist"} aria-label={title}>
     <div className="playlist-heading"><h1>{title}</h1>
-      <p className="playlist-note">{kind === "beats"
+      <p className="playlist-note" data-kind={kind}>{kind === "beats"
         ? "got music? dm me on instagram or discord! if i mess with it, i might hook you up with a free beat."
         : "made something with these? send it my way, i love hearing what you make!"}</p>
     </div>
