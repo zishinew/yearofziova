@@ -265,13 +265,15 @@ main[data-intro="entering"] *, main[data-intro="center"] * { animation-play-stat
 .about-text p + p { margin-top: 0.65em; }
 /* "3 months" in the about text: handwritten over a thin squiggle, boiling. */
 .producing { position: relative; display: inline-block; white-space: nowrap; }
-/* Same size, line height and spacing as the words around it; only the hand differs. */
+/* Same line height and spacing as the words around it; only the hand differs. */
 .producing-for { position: relative; font-family: var(--font-hand), var(--font-body), cursive; font-size: inherit; font-weight: 400; line-height: inherit; letter-spacing: inherit; cursor: help; filter: url(#ziova-boil-text); transition: translate 220ms var(--ease-spring); }
-/* Flat handwriting: white like the rest of the paragraph, inside a thin ink line. */
-.producing-word { color: #fff; -webkit-text-stroke: 0.12em #3c0a1b; paint-order: stroke fill; }
+/* Flat handwriting: white like the rest of the paragraph, inside a thin ink line. The hand draws its
+   letters about 30% smaller than the body font at the same size, so it's set 1.3x to look the same
+   size; line-height 1 keeps the bigger letters from opening up the paragraph's line spacing. */
+.producing-word { font-size: 1.3em; line-height: 1; color: #fff; -webkit-text-stroke: 0.092em #3c0a1b; paint-order: stroke fill; }
 .producing-for:hover, .producing-for[aria-expanded="true"] { translate: 0 -1px; }
 .producing-for:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 4px; }
-.producing-line { position: absolute; left: -1px; bottom: 0.26em; width: calc(100% + 2px); height: 0.36em; overflow: visible; pointer-events: none; }
+.producing-line { position: absolute; left: -1px; bottom: 0.04em; width: calc(100% + 2px); height: 0.36em; overflow: visible; pointer-events: none; }
 
 /* The full count: a scrap of the flower maker's worn sketch paper, taped onto the sky above the words. */
 .producing-clock.paper {
