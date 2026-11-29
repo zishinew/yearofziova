@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { PlaybackIcon } from "@/components/playback-icon";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject, type CSSProperties } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type CSSProperties } from "react";
 import { watchAudioProgress } from "@/lib/audio-progress";
 import type { Beat } from "@/data/beats";
 import { useCart } from "@/components/shopping-cart";
@@ -67,6 +67,9 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
   }, []);
   useEffect(() => () => { if (localSource.current) URL.revokeObjectURL(localSource.current.url); }, []);
   const [track, setTrack] = useState<Beat | null>(null);
+  /** A closed track whose playbar is still sliding away. */
+  const [leaving, setLeaving] = useState<Beat | null>(null);
+  const shown = track ?? leaving;
   const [playing, setPlaying] = useState(false);
   const [length, setLength] = useState(0);
   const [volume, setVolume] = useState(0.8);
@@ -114,8 +117,9 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
   // How far the playbar's controls reach up the screen (its top padding is see-through),
   // so the home page can sit its links right on top of them.
   const bar = useRef<HTMLElement>(null);
-  const showingBar = track !== null;
-  useEffect(() => {
+  const showingBar = shown !== null;
+  // Measured before the first paint, so the page glides straight to its new place.
+  useLayoutEffect(() => {
     const element = bar.current;
     if (!showingBar || !element) return;
     const measure = () => document.body.style.setProperty("--playbar-reach", `${element.offsetHeight - parseFloat(getComputedStyle(element).paddingTop)}px`);
@@ -124,6 +128,13 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
     observer.observe(element);
     return () => { observer.disconnect(); document.body.style.removeProperty("--playbar-reach"); };
   }, [showingBar]);
+
+  // A closed playbar slides down out of view (and the page eases back down) before it goes.
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => setLeaving(null), 500);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
 
   // Site music: glacier loops in the background until a preview takes over.
   const music = useRef<HTMLAudioElement>(null);
@@ -170,6 +181,7 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
     releaseLocalSource();
     player.volume = volume;
     setTrack(next);
+    setLeaving(null);
     setPlaying(false);
     setLength(0);
     void resume();
@@ -200,6 +212,7 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
     player?.removeAttribute("src");
     player?.load();
     releaseLocalSource();
+    setLeaving(track);
     setTrack(null);
     setPlaying(false);
     setLength(0);
@@ -214,14 +227,14 @@ export function AudioPlayer({ children }: { children: ReactNode }) {
       onError={() => { setPlaying(false); setError("This track is unavailable. Please try again later."); }} />
     <audio ref={interruption} src="/buy-the-beat.wav" preload="auto" onEnded={stopInterruption} onError={stopInterruption} />
     <audio ref={music} src="/media/glacier.mp3" loop preload="none" onPlay={() => setMusicPlaying(true)} onPause={() => setMusicPlaying(false)} onError={() => setMusicPlaying(false)} />
-    {track && <section ref={bar} className="playbar" aria-label="Audio player">
+    {shown && <section ref={bar} className="playbar" aria-label="Audio player" data-leaving={track ? undefined : ""} inert={!track}>
       <div className="playbar-track">
-        {track.coverArt ? <Image src={track.coverArt} alt="" width={44} height={44} className="playbar-cover" /> : <span className="playbar-cover playbar-cover-empty" aria-hidden="true"><Image src="/eye-thumb.png" alt="" width={96} height={57} /></span>}
-        <div><p className="playbar-title">{track.title}</p><span>ziova</span></div>
+        {shown.coverArt ? <Image src={shown.coverArt} alt="" width={44} height={44} className="playbar-cover" /> : <span className="playbar-cover playbar-cover-empty" aria-hidden="true"><Image src="/eye-thumb.png" alt="" width={96} height={57} /></span>}
+        <div><p className="playbar-title">{shown.title}</p><span>ziova</span></div>
       </div>
       <div className="playbar-transport">
         <button type="button" className="playbar-toggle" aria-label={`${playing ? "Pause" : "Play"} audio`} onClick={toggle}><PlaybackIcon playing={playing} size={18} /></button>
-        <PlaybackProgress key={`${track.id}:${track.audioUrl}`} audio={audio} length={length} shownLength={shownLength} onSeek={seconds => { if (audio.current) audio.current.currentTime = seconds; }} />
+        <PlaybackProgress key={`${shown.id}:${shown.audioUrl}`} audio={audio} length={length} shownLength={shownLength} onSeek={seconds => { if (audio.current) audio.current.currentTime = seconds; }} />
       </div>
       <div className="playbar-volume">
         <button type="button" aria-label={volume ? "Mute audio" : "Unmute audio"} onClick={() => changeVolume(volume ? 0 : previousVolume.current)}><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z" />{volume ? <><path d="M15 8a6 6 0 0 1 0 8" /><path d="M18 5a10 10 0 0 1 0 14" /></> : <path d="m16 9 5 6m0-6-5 6" />}</svg></button>

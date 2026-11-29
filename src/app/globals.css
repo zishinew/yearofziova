@@ -22,7 +22,9 @@
 html { scroll-behavior: smooth; scroll-padding-top: 112px; }
 /* Home sizes follow the height that is actually free, which shrinks when the playbar is up,
    so the sun, wordmark, about text and links always fit without the playbar covering them. */
-body { --avail-h: 100dvh; --home-eye: clamp(64px, min(22vw, var(--avail-h) * 0.13), 142px); }
+/* The room kept for the playbar eases open and shut with it, so the page glides rather than jumps. */
+@property --playbar-lift { syntax: "<length>"; inherits: true; initial-value: 0px; }
+body { --avail-h: calc(100dvh - var(--playbar-lift)); padding-bottom: var(--playbar-lift); transition: --playbar-lift 460ms var(--ease-settle); --home-eye: clamp(64px, min(22vw, var(--avail-h) * 0.13), 142px); }
 ::selection { background: var(--accent); color: #fff; }
 a, button, input { -webkit-tap-highlight-color: transparent; }
 a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 8px; }
@@ -224,11 +226,13 @@ main[data-intro="entering"], main[data-intro="center"] { visibility: hidden; }
    When there isn't, each half keeps its content's height and the page simply grows. */
 .vault-landing {
   position: relative;
-  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
+  min-height: calc(100dvh - var(--playbar-lift));
   padding: max(26px, env(safe-area-inset-bottom)) clamp(20px, 4vw, 48px);
+  /* Close above the playbar; the usual room once it's gone, easing between the two. */
+  padding-bottom: max(clamp(10px, var(--avail-h) * 0.018, 14px), max(26px, env(safe-area-inset-bottom)) - var(--playbar-lift));
 }
 .home-top, .home-bottom { flex: 1 1 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; width: 100%; }
 main[data-intro="entering"] *, main[data-intro="center"] * { animation-play-state: paused !important; }
@@ -315,7 +319,7 @@ main[data-intro="entering"] *, main[data-intro="center"] * { animation-play-stat
 @keyframes social-bubble-fade { 0%, 100% { opacity: 0; } 10%, 90% { opacity: 1; } }
 
 /* Catalog — like anthem's beats list: compact rows sitting right on the sky. */
-.vault-content { min-height: 100dvh; padding: calc(var(--dock-eye) * 1.88 + 18px) clamp(16px, 4vw, 40px) 56px; }
+.vault-content { min-height: calc(100dvh - var(--playbar-lift)); padding: calc(var(--dock-eye) * 1.88 + 18px) clamp(16px, 4vw, 40px) 56px; }
 .sound-playlist {
   --ink: #fff;
   --ink-soft: #fff;
@@ -542,11 +546,10 @@ body:has(.auth-dialog[open]) .playbar { filter: blur(6px); }
 .loop-terms-agreement input { margin-top: 3px; width: 18px; height: 18px; accent-color: var(--accent); flex-shrink: 0; }
 
 /* Player */
-body:has(.playbar) { --playbar-space: calc(104px + env(safe-area-inset-bottom)); --avail-h: calc(100dvh - var(--playbar-space)); padding-bottom: var(--playbar-space); }
-body:has(.playbar) :is(.vault-landing, .vault-content) { min-height: calc(100dvh - var(--playbar-space)); }
+body:has(.playbar) { --playbar-space: calc(104px + env(safe-area-inset-bottom)); }
+body:has(.playbar:not([data-leaving])) { --playbar-lift: var(--playbar-space); }
 /* On the home page the links sit just above the playbar's controls, not above its see-through top. */
-body:has(.playbar):has(.vault-landing) { --avail-h: calc(100dvh - var(--playbar-reach, var(--playbar-space))); padding-bottom: var(--playbar-reach, var(--playbar-space)); }
-body:has(.playbar) .vault-landing { min-height: calc(100dvh - var(--playbar-reach, var(--playbar-space))); padding-bottom: clamp(10px, var(--avail-h) * 0.018, 14px); }
+body:has(.playbar:not([data-leaving])):has(.vault-landing) { --playbar-lift: var(--playbar-reach, var(--playbar-space)); }
 /* A bare strip along the bottom edge, no box around it. */
 .playbar {
   --muted: #ffe1ea;
@@ -563,6 +566,9 @@ body:has(.playbar) .vault-landing { min-height: calc(100dvh - var(--playbar-reac
   animation: playbar-in 460ms var(--ease-settle);
 }
 @keyframes playbar-in { from { translate: 0 140%; } }
+/* Same timing as the page easing back down, so the links never run into the leaving bar. */
+.playbar[data-leaving] { animation: playbar-out 460ms var(--ease-settle) forwards; }
+@keyframes playbar-out { to { translate: 0 140%; } }
 .playbar-track { display: flex; gap: 14px; align-items: center; min-width: 0; }
 .playbar-track > div { min-width: 0; }
 .playbar-title { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
