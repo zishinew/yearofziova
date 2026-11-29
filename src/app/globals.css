@@ -263,6 +263,46 @@ main[data-intro="entering"] *, main[data-intro="center"] * { animation-play-stat
   animation: rise-in 700ms var(--ease-settle) 380ms backwards;
 }
 .about-text p + p { margin-top: 0.65em; }
+/* "3 months" in the about text: a wavy underline that keeps flowing, asking to be hovered. */
+.producing { position: relative; display: inline-block; white-space: nowrap; }
+.producing-for {
+  cursor: help;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 5'%3E%3Cpath d='M0 2.5Q3 0.5 6 2.5T12 2.5' fill='none' stroke='white' stroke-width='1.4'/%3E%3C/svg%3E") repeat-x 0 100% / 12px 5px;
+  transition: translate 220ms var(--ease-spring);
+}
+.producing-for:hover, .producing-for[aria-expanded="true"] { translate: 0 -1px; }
+.producing-for:focus-visible { outline: 2px solid #fff; outline-offset: 3px; border-radius: 4px; }
+@media (prefers-reduced-motion: no-preference) {
+  .producing-for { animation: producing-wave 1.1s linear infinite; }
+  .producing-for:hover, .producing-for[aria-expanded="true"] { animation-duration: 0.45s; }
+}
+@keyframes producing-wave { to { background-position-x: 12px; } }
+.producing-clock {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  translate: calc(-50% + var(--nudge, 0px)) 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 10px 14px 8px;
+  border-radius: 12px;
+  background: #fff;
+  color: #3c0a1b;
+  font-size: 13px;
+  line-height: 1.1;
+  box-shadow: var(--soft-shadow);
+  transform-origin: calc(50% - var(--nudge, 0px)) calc(100% + 6px);
+  animation: producing-pop 260ms var(--ease-spring);
+}
+.producing-clock::after { content: ""; position: absolute; top: 100%; left: calc(50% - var(--nudge, 0px)); translate: -50% 0; border: 7px solid transparent; border-top-color: #fff; }
+.producing-cells { display: flex; gap: 12px; }
+.producing-cell { display: grid; justify-items: center; gap: 3px; }
+.producing-cell b { font-size: 19px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.producing-cell small { font-size: 10px; font-weight: 600; color: #9a6476; }
+.producing-since { font-size: 10.5px; font-weight: 600; color: #9a6476; }
+@keyframes producing-pop { from { opacity: 0; transform: translateY(6px) scale(0.92); } }
 .about-note { white-space: nowrap; font-size: 11px; line-height: 1.4; text-align: center; color: #fff; opacity: 0.8; animation: fade-up 420ms var(--ease-settle) 1040ms backwards; }
 
 .home-actions { display: grid; justify-items: center; gap: clamp(10px, var(--avail-h) * 0.018, 14px); margin-top: clamp(12px, var(--avail-h) * 0.03, 34px); }

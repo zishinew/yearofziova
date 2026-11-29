@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { startTransition, useEffect, useRef, useState, type CSSProperties } from "react";
+import { startTransition, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { SocialLinks } from "@/components/social-links";
 import { PlantFlower } from "@/components/garden";
 import { PageTransition } from "@/components/page-transition";
@@ -14,6 +14,7 @@ import { EyeArt, EyeSun } from "@/components/eye-sun";
 import { beats, loops, type Beat } from "@/data/beats";
 import { useAdminMode } from "@/components/admin-mode";
 import { watchIntroPhase, type IntroPhase } from "@/lib/intro-recovery";
+import { producingFor, producingSpan, untilTomorrow } from "@/lib/producing-since";
 
 type BurstKind = "star" | "pink-star" | "sparkle";
 type BurstPart = { angle: number; distance: number; spin: number; size: number; kind: BurstKind };
@@ -25,6 +26,86 @@ const burstLooks: Record<BurstKind, { d: string; fill: string; shade: string }> 
   "pink-star": { d: starPath, fill: "#ff9ebb", shade: "#f2668f" },
   "sparkle": { d: sparklePath, fill: "#fff8f3", shade: "#ffd3e0" },
 };
+
+// Moves the count on at each of the visitor's midnights.
+function everyMidnight(change: () => void) {
+  let timer = 0;
+  const arm = () => { timer = window.setTimeout(() => { change(); arm(); }, untilTomorrow(new Date()) + 1000); };
+  arm();
+  return () => window.clearTimeout(timer);
+}
+
+/** "for 3 months", in bold; hovering (or tapping) it opens the full count, ticking every second. */
+function ProducingFor() {
+  const headline = useSyncExternalStore(everyMidnight, () => producingFor(new Date()), () => null);
+  const [open, setOpen] = useState(false);
+  const hovering = useRef(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const tip = useId();
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => { if (!root.current?.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  if (!headline) return <>since august 12, 2026</>;
+  return <>for <span ref={root} className="producing">
+    <button
+      type="button"
+      className="producing-for"
+      aria-expanded={open}
+      aria-describedby={open ? tip : undefined}
+      onPointerEnter={event => { if (event.pointerType === "mouse") { hovering.current = true; setOpen(true); } }}
+      onPointerLeave={event => { if (event.pointerType === "mouse") { hovering.current = false; setOpen(false); } }}
+      onClick={() => setOpen(shown => hovering.current || !shown)}
+      onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setOpen(true); }}
+      onBlur={() => { if (!hovering.current) setOpen(false); }}
+      onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}
+    >{headline}</button>
+    {open && <ProducingClock id={tip} />}
+  </span></>;
+}
+
+const pad = (value: number) => String(value).padStart(2, "0");
+
+function ProducingClock({ id }: { id: string }) {
+  const [now, setNow] = useState(() => new Date());
+  const bubble = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    let timer = 0;
+    const tick = () => { setNow(new Date()); timer = window.setTimeout(tick, 1005 - Date.now() % 1000); };
+    timer = window.setTimeout(tick, 1005 - Date.now() % 1000);
+    return () => window.clearTimeout(timer);
+  }, []);
+  // Keeps the bubble on screen when the word sits near the edge of a phone.
+  useLayoutEffect(() => {
+    const element = bubble.current;
+    if (!element) return;
+    // Measured from the word and the bubble's layout width, which the pop-in scale doesn't change.
+    const word = element.parentElement!.getBoundingClientRect();
+    const left = word.left + word.width / 2 - element.offsetWidth / 2;
+    const right = left + element.offsetWidth;
+    const room = 12;
+    const nudge = Math.max(room - left, 0) + Math.min(document.documentElement.clientWidth - room - right, 0);
+    if (nudge) element.style.setProperty("--nudge", `${nudge}px`);
+  }, []);
+  const span = producingSpan(now);
+  if (!span) return null;
+  const cells = [
+    { key: "years", value: String(span.years), unit: span.years === 1 ? "year" : "years" },
+    { key: "months", value: String(span.months), unit: span.months === 1 ? "month" : "months" },
+    { key: "days", value: String(span.days), unit: span.days === 1 ? "day" : "days" },
+    { key: "hours", value: pad(span.hours), unit: "hrs" },
+    { key: "minutes", value: pad(span.minutes), unit: "min" },
+    { key: "seconds", value: pad(span.seconds), unit: "sec" },
+  ].filter(cell => cell.key !== "years" || span.years > 0);
+  return <span ref={bubble} id={id} role="tooltip" className="producing-clock">
+    <span className="producing-cells">
+      {cells.map(({ key, value, unit }) => <span key={key} className="producing-cell"><b>{value}</b><small>{unit}</small></span>)}
+    </span>
+    <span className="producing-since">since august 12, 2026</span>
+  </span>;
+}
 
 // A cartoon star or sparkle: inked outline, one side shaded with pencil hatching, boiling like the sky.
 function BurstShape({ kind }: { kind: BurstKind }) {
@@ -223,7 +304,7 @@ export function SiteCanvas({ skipLoader = false, initialView = "home", beatTrack
             <>
               <div className="home-top"><h1 className="home-wordmark"><Wordmark /></h1></div>
               <div className="about-text">
-                <p>hey, i’m ziova! i’ve been producing since august of 2026 and i’m learning something new with every beat. inspired by waera, slayr, m8i, lucy bedroque, jackwya and more.</p>
+                <p>hey, i’m ziova! i’ve been producing <ProducingFor /> and i’m learning something new with every beat. inspired by waera, slayr, m8i, lucy bedroque, jackwya and more.</p>
                 <p>always down to work with new people, so hmu on discord or instagram below!</p>
               </div>
               <div className="home-bottom"><div className="home-actions">
