@@ -1,5 +1,6 @@
 /** The day ziova started producing, at midnight in the visitor's own calendar. */
-export const PRODUCING_SINCE = { year: 2026, month: 7, day: 12 } as const;
+export const PRODUCING_SINCE = { year: 2026, month: 7, day: 6 } as const;
+export const PRODUCING_SINCE_TEXT = "august 6, 2026";
 
 export type ProducingSpan = { years: number; months: number; days: number; hours: number; minutes: number; seconds: number };
 

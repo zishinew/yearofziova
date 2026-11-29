@@ -17,6 +17,13 @@ function BoilFilter() {
         </feTurbulence>
         <feDisplacementMap in="SourceGraphic" in2="wobble" scale="3.4" xChannelSelector="R" yChannelSelector="G" />
       </filter>
+      {/* A finer boil for small inked words, like "3 months" in the about text, in step with the rest. */}
+      <filter id="ziova-boil-text" x="-8%" y="-50%" width="116%" height="200%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="3">
+          <animate attributeName="seed" values="3;9;15;23" dur="0.57s" calcMode="discrete" repeatCount="indefinite" />
+        </feTurbulence>
+        <feDisplacementMap in="SourceGraphic" scale="2.4" xChannelSelector="R" yChannelSelector="G" />
+      </filter>
       {/* Shared by the click-burst stars: pencil hatching on their shaded half. */}
       <pattern id="burst-hatch" patternUnits="userSpaceOnUse" width={3} height={3} patternTransform="rotate(38.7)">
         <line x1={0} y1={1.5} x2={3} y2={1.5} stroke="#c9406c" strokeOpacity={0.75} strokeWidth={0.85} />

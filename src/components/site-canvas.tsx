@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { startTransition, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { SocialLinks } from "@/components/social-links";
-import { PlantFlower } from "@/components/garden";
+import { PlantFlower, SketchFilters } from "@/components/garden";
 import { PageTransition } from "@/components/page-transition";
 import { useSiteSession } from "@/components/site-session";
 import { CartButton } from "@/components/shopping-cart";
@@ -14,7 +14,7 @@ import { EyeArt, EyeSun } from "@/components/eye-sun";
 import { beats, loops, type Beat } from "@/data/beats";
 import { useAdminMode } from "@/components/admin-mode";
 import { watchIntroPhase, type IntroPhase } from "@/lib/intro-recovery";
-import { producingFor, producingSpan, untilTomorrow } from "@/lib/producing-since";
+import { PRODUCING_SINCE_TEXT, producingFor, producingSpan, untilTomorrow } from "@/lib/producing-since";
 
 type BurstKind = "star" | "pink-star" | "sparkle";
 type BurstPart = { angle: number; distance: number; spin: number; size: number; kind: BurstKind };
@@ -35,10 +35,16 @@ function everyMidnight(change: () => void) {
   return () => window.clearTimeout(timer);
 }
 
-/** "for 3 months", in bold; hovering (or tapping) it opens the full count, ticking every second. */
+// A quick squiggle of the pen, each wave a little different.
+const PRODUCING_LINE = "M1 4.2 Q3.0 1.0 5.0 4.3 Q7.0 7.1 8.9 4.1 Q10.8 0.9 12.7 4.1 Q14.8 6.7 16.9 3.9 Q18.8 1.2 20.6 4.1 Q22.5 7.5 24.3 4.3 Q26.4 1.0 28.4 3.8 Q30.3 7.1 32.1 3.7 Q34.0 0.7 35.9 3.7 Q37.9 7.0 39.8 4.2 Q41.9 1.0 43.9 4.0 Q45.9 7.1 48.0 3.9 Q50.1 1.3 52.3 4.2 Q54.4 6.9 56.5 3.8 Q58.4 0.5 60.3 4.2 Q62.3 7.4 64.2 3.9 Q66.4 1.2 68.6 3.7 Q70.5 7.5 72.4 4.0 Q74.5 0.8 76.7 3.7";
+
+/** "for 3 months", underlined by hand; hovering (or tapping) it opens the full count, ticking every second. */
 function ProducingFor() {
   const headline = useSyncExternalStore(everyMidnight, () => producingFor(new Date()), () => null);
   const [open, setOpen] = useState(false);
+  // Stays true while the paper fades away after closing.
+  const [shown, setShown] = useState(false);
+  if (open && !shown) setShown(true);
   const hovering = useRef(false);
   const root = useRef<HTMLSpanElement>(null);
   const tip = useId();
@@ -48,7 +54,7 @@ function ProducingFor() {
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [open]);
-  if (!headline) return <>since august 12, 2026</>;
+  if (!headline) return <>since {PRODUCING_SINCE_TEXT}</>;
   return <>for <span ref={root} className="producing">
     <button
       type="button"
@@ -61,14 +67,25 @@ function ProducingFor() {
       onFocus={event => { if (event.currentTarget.matches(":focus-visible")) setOpen(true); }}
       onBlur={() => { if (!hovering.current) setOpen(false); }}
       onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}
-    >{headline}</button>
-    {open && <ProducingClock id={tip} />}
+    >
+      {/* Lettered like the wordmark: cream inside a fine ink outline, hatched along the bottom,
+          over a red shade; the word and its squiggle boil together. */}
+      <span className="producing-word" data-text={headline}>{headline}</span>
+      {/* A thin squiggle of red marker inside a fine ink outline. */}
+      <svg className="producing-line" viewBox="0 0 80 8" preserveAspectRatio="none" aria-hidden="true">
+        <g fill="none" strokeLinecap="round" strokeLinejoin="round">
+          <path d={PRODUCING_LINE} stroke="#3c0a1b" strokeWidth={3} vectorEffect="non-scaling-stroke" />
+          <path d={PRODUCING_LINE} stroke="#ff2d6f" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
+        </g>
+      </svg>
+    </button>
+    {shown && <><SketchFilters /><ProducingClock id={tip} leaving={!open} onGone={() => setShown(false)} /></>}
   </span></>;
 }
 
 const pad = (value: number) => String(value).padStart(2, "0");
 
-function ProducingClock({ id }: { id: string }) {
+function ProducingClock({ id, leaving, onGone }: { id: string; leaving: boolean; onGone: () => void }) {
   const [now, setNow] = useState(() => new Date());
   const bubble = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -99,11 +116,18 @@ function ProducingClock({ id }: { id: string }) {
     { key: "minutes", value: pad(span.minutes), unit: "min" },
     { key: "seconds", value: pad(span.seconds), unit: "sec" },
   ].filter(cell => cell.key !== "years" || span.years > 0);
-  return <span ref={bubble} id={id} role="tooltip" className="producing-clock">
+  return <span
+    ref={bubble}
+    id={id}
+    role="tooltip"
+    className="producing-clock paper"
+    data-leaving={leaving ? "" : undefined}
+    onAnimationEnd={event => { if (leaving && event.animationName === "producing-out") onGone(); }}
+  >
     <span className="producing-cells">
       {cells.map(({ key, value, unit }) => <span key={key} className="producing-cell"><b>{value}</b><small>{unit}</small></span>)}
     </span>
-    <span className="producing-since">since august 12, 2026</span>
+    <span className="producing-since">since {PRODUCING_SINCE_TEXT}</span>
   </span>;
 }
 

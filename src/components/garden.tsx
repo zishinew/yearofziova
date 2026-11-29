@@ -80,17 +80,19 @@ function FlowerIcon() {
 /** Whether the paper UI's lines should boil: phones redraw every filtered layer on the CPU each
  *  boil, which makes the maker lag, so there (and for reduced motion) the lines hold still. */
 const LIVELY_LINES = "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)";
-function useLivelyLines() {
+const ANY_MOTION = "(prefers-reduced-motion: no-preference)";
+function useMedia(query: string) {
   return useSyncExternalStore(
-    change => { const query = window.matchMedia(LIVELY_LINES); query.addEventListener("change", change); return () => query.removeEventListener("change", change); },
-    () => window.matchMedia(LIVELY_LINES).matches,
+    change => { const list = window.matchMedia(query); list.addEventListener("change", change); return () => list.removeEventListener("change", change); },
+    () => window.matchMedia(query).matches,
     () => false,
   );
 }
 
-function SketchFilters() {
-  const lively = useLivelyLines();
-  const boil = (seeds: string) => lively && <animate attributeName="seed" values={seeds} dur="0.571s" calcMode="discrete" repeatCount="indefinite" />;
+export function SketchFilters() {
+  const lively = useMedia(LIVELY_LINES);
+  const moving = useMedia(ANY_MOTION);
+  const boil = (seeds: string, on = lively) => on && <animate attributeName="seed" values={seeds} dur="0.571s" calcMode="discrete" repeatCount="indefinite" />;
   return <svg className="sketch-filters" width="0" height="0" aria-hidden="true" focusable="false">
     <filter id="sketch-paper" x="-4%" y="-4%" width="108%" height="108%">
       <feTurbulence type="fractalNoise" baseFrequency="0.028" numOctaves="3" seed="2">{boil("2;5;8;11")}</feTurbulence>
@@ -99,6 +101,11 @@ function SketchFilters() {
     <filter id="sketch-line" x="-10%" y="-20%" width="120%" height="140%">
       <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="4">{boil("4;7;10;13")}</feTurbulence>
       <feDisplacementMap in="SourceGraphic" scale="3.4" xChannelSelector="R" yChannelSelector="G" />
+    </filter>
+    {/* Handwriting boils gently, and on phones too: it only ever covers a few small words. */}
+    <filter id="sketch-ink" x="-5%" y="-20%" width="110%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.06" numOctaves="2" seed="6">{boil("6;9;12;15", moving)}</feTurbulence>
+      <feDisplacementMap in="SourceGraphic" scale="2.2" xChannelSelector="R" yChannelSelector="G" />
     </filter>
   </svg>;
 }
