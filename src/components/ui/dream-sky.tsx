@@ -743,11 +743,13 @@ function startSky(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, onReady:
     if (!focusElement?.isConnected) focusElement = document.querySelector("[data-sky-focus]");
     if (!focusElement) return { x: canvas.width / 2, y: canvas.height * 1.15, radius: 0, docked: true, asleep: false };
     const rect = focusElement.getBoundingClientRect();
-    const scaleX = canvas.width / canvas.clientWidth;
-    const scaleY = canvas.height / canvas.clientHeight;
+    // The sky can start above the top of the screen (it's pinned to the bottom), so measure from it.
+    const sky = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / sky.width;
+    const scaleY = canvas.height / sky.height;
     return {
-      x: (rect.left + rect.width / 2) * scaleX,
-      y: canvas.height - (rect.top + rect.height / 2) * scaleY,
+      x: (rect.left - sky.left + rect.width / 2) * scaleX,
+      y: canvas.height - (rect.top - sky.top + rect.height / 2) * scaleY,
       radius: (rect.width / 2) * scaleX,
       docked: focusElement.hasAttribute("data-docked"),
       asleep: focusElement.hasAttribute("data-asleep"),
