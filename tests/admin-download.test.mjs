@@ -27,8 +27,8 @@ test("admins can download private formats and loop originals; forged files and p
   assert.ok(list.files.every(file=>!Object.hasOwn(file,"path")));
   const wav=new URL((await downloadAdminTrack(id,`${id}:wav`)).url);
   assert.deepEqual(signed[0],{bucket:"purchased-beats",path:`${id}/full.wav`,seconds:60,options:undefined});
-  assert.equal(wav.searchParams.get("download"),"beat 140bpm F♯ minor detuned +50 cents @yearofziova + @kid.wav");
-  assert.equal(new URL((await downloadAdminTrack(id,"cover")).url).searchParams.get("download"),"beat 140bpm F♯ minor detuned +50 cents @yearofziova + @kid cover.png");
+  assert.equal(wav.searchParams.get("download"),"beat 140bpm F♯ minor +50c @yearofziova + @kid.wav");
+  assert.equal(new URL((await downloadAdminTrack(id,"cover")).url).searchParams.get("download"),"beat 140bpm F♯ minor +50c @yearofziova + @kid cover.png");
   signed.pop();
   assert.match((await downloadAdminTrack(id,"another-track/file.wav")).error,/unavailable/);
   assert.equal(signed.length,1);

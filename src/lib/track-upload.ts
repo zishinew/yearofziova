@@ -87,14 +87,14 @@ export function producersFromNotes(notes: readonly string[] = []) {
 
 type NamedTrack = { title: string; bpm?: number | null; musical_key?: string | null; notes?: readonly string[] | null };
 
-// "title 140bpm F♯ minor detuned -50 cents @yearofziova + @name". Only the
+// "title 140bpm F♯ minor -50c @yearofziova + @name". Only the
 // characters filesystems reject are removed, so @ and + survive.
 export function trackFileBase(track: NamedTrack, detune = splitDetune(track.notes ?? []).detune) {
   const name = [
     parseTrackText(track.title).title || "Untitled",
     track.bpm ? `${track.bpm}bpm` : "",
     track.musical_key?.trim(),
-    detune === undefined ? "" : `detuned ${detuneInputValue(detune)} cents`,
+    detune === undefined ? "" : `${detuneInputValue(detune)}c`,
     producersFromNotes(track.notes ?? []),
   ].filter(Boolean).join(" ");
   return name.replace(/[/\\:*?"<>|\p{Cc}]/gu, " ").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 200);

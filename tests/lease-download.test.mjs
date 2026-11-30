@@ -25,8 +25,8 @@ test("WAV includes MP3, but MP3 never grants WAV and another user's purchase gra
   const mp3 = new URL((await downloadPurchase(id,"mp3")).url);
   const wav = new URL((await downloadPurchase(id,"wav")).url);
   assert.deepEqual(signed,["beat.mp3","beat.wav"]);
-  assert.equal(mp3.searchParams.get("download"),"journey to you 134bpm F♯ minor detuned -50 cents @yearofziova.mp3");
-  assert.equal(wav.searchParams.get("download"),"journey to you 134bpm F♯ minor detuned -50 cents @yearofziova.wav");
+  assert.equal(mp3.searchParams.get("download"),"journey to you 134bpm F♯ minor -50c @yearofziova.mp3");
+  assert.equal(wav.searchParams.get("download"),"journey to you 134bpm F♯ minor -50c @yearofziova.wav");
   signed=[];lease="mp3";
   assert.match((await downloadPurchase(id,"wav")).error,/isn't included/);assert.equal(signed.length,0);
   lease="wav";owner="other";

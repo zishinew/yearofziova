@@ -30,7 +30,7 @@ test("only published, undeleted loops get short-lived download links; paid beat 
  t.after(() => { for (const [key,value] of [["NEXT_PUBLIC_SUPABASE_URL",previous.url],["SUPABASE_SECRET_KEY",previous.key]]) { if(value === undefined) delete process.env[key]; else process.env[key]=value; } delete globalThis.loopFixture; });
  const f = fixture({ id, title:"loop", bpm:130, musical_key:"", notes:["Detuned 50 cents"], preview_path:`${id}/listen.wav` }, {storage_path:`${id}/kit.zip`,download_name:"kit.zip"});
  const kit = new URL((await downloadLoop(id,true,"listener@example.com")).url);
- assert.equal(kit.searchParams.get("download"),"loop 130bpm detuned -50 cents @yearofziova.zip");
+ assert.equal(kit.searchParams.get("download"),"loop 130bpm -50c @yearofziova.zip");
  assert.deepEqual(f.filters.slice(0,4), [["catalog_tracks","id",id],["catalog_tracks","kind","loops"],["catalog_tracks","published",true],["catalog_tracks","deleted_at",null]]);
  assert.deepEqual(f.signed,[{bucket:"purchased-beats",path:`${id}/kit.zip`,seconds:60,options:undefined}]);
  const blocked = fixture(null,null);

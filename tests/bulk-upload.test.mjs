@@ -42,7 +42,7 @@ test("detune is its own field: split from notes, typed with the same sign conven
 test("download names list title, BPM, key, detune and producers, keeping @ and + intact", () => {
   assert.equal(producersFromNotes(["collab with @_sen0wya_", "email me@site.com"]), "@yearofziova + @_sen0wya_");
   assert.equal(producersFromNotes(["@YearOfZiova + @kid."]), "@yearofziova + @kid");
-  assert.equal(trackDownloadName({ title: "never", bpm: 144, musical_key: "G minor", notes: ["+50 cents collab w @prodbyhenest"] }, "mp3"), "never 144bpm G minor detuned +50 cents @yearofziova + @prodbyhenest.mp3");
+  assert.equal(trackDownloadName({ title: "never", bpm: 144, musical_key: "G minor", notes: ["+50 cents collab w @prodbyhenest"] }, "mp3"), "never 144bpm G minor +50c @yearofziova + @prodbyhenest.mp3");
   assert.equal(trackDownloadName({ title: "a/b: c?", bpm: 140, musical_key: "", notes: [] }, "wav"), "a b c 140bpm @yearofziova.wav");
   const url = new URL(withDownloadName("https://x.test/sign/a.mp3?token=t", "x +50 cents @yearofziova + @kid.mp3"));
   assert.equal(url.searchParams.get("token"), "t");
