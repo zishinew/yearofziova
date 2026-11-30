@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import ts from "typescript";
+const trackUpload = await readFile(new URL("../src/lib/track-upload.ts", import.meta.url), "utf8");
+const trackUploadUrl = `data:text/javascript;base64,${Buffer.from(ts.transpileModule(trackUpload, {compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText).toString("base64")}`;
 const source = (await readFile(new URL("../src/app/loops/download-action.ts", import.meta.url), "utf8"))
- .replace('import { createClient } from "@supabase/supabase-js";', 'const createClient = () => globalThis.loopFixture.db;');
+ .replace('import { createClient } from "@supabase/supabase-js";', 'const createClient = () => globalThis.loopFixture.db;')
+ .replace('"@/lib/track-upload"', JSON.stringify(trackUploadUrl));
 const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const { downloadLoop } = await import(`data:text/javascript;base64,${Buffer.from(compiled).toString("base64")}`);
 const id = "952736f3-665d-43a5-ae52-5ceba1c75696";
@@ -25,10 +28,11 @@ test("only published, undeleted loops get short-lived download links; paid beat 
  const previous = {url:process.env.NEXT_PUBLIC_SUPABASE_URL,key:process.env.SUPABASE_SECRET_KEY};
  process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.test"; process.env.SUPABASE_SECRET_KEY = "fixture";
  t.after(() => { for (const [key,value] of [["NEXT_PUBLIC_SUPABASE_URL",previous.url],["SUPABASE_SECRET_KEY",previous.key]]) { if(value === undefined) delete process.env[key]; else process.env[key]=value; } delete globalThis.loopFixture; });
- const f = fixture({ id, title:"loop", preview_path:`${id}/listen.wav` }, {storage_path:`${id}/kit.zip`,download_name:"kit.zip"});
- assert.ok((await downloadLoop(id,true,"listener@example.com")).url);
+ const f = fixture({ id, title:"loop", bpm:130, musical_key:"", notes:["Detuned 50 cents"], preview_path:`${id}/listen.wav` }, {storage_path:`${id}/kit.zip`,download_name:"kit.zip"});
+ const kit = new URL((await downloadLoop(id,true,"listener@example.com")).url);
+ assert.equal(kit.searchParams.get("download"),"loop 130bpm detuned -50 cents @yearofziova.zip");
  assert.deepEqual(f.filters.slice(0,4), [["catalog_tracks","id",id],["catalog_tracks","kind","loops"],["catalog_tracks","published",true],["catalog_tracks","deleted_at",null]]);
- assert.deepEqual(f.signed,[{bucket:"purchased-beats",path:`${id}/kit.zip`,seconds:60,options:{download:"kit.zip"}}]);
+ assert.deepEqual(f.signed,[{bucket:"purchased-beats",path:`${id}/kit.zip`,seconds:60,options:undefined}]);
  const blocked = fixture(null,null);
  assert.match((await downloadLoop(id,true,"listener@example.com")).error,/unavailable/);
  assert.equal(blocked.signed.length,0);

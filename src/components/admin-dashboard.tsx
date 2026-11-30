@@ -10,7 +10,7 @@ import { BulkUpload } from "@/components/bulk-upload";
 import { AdminPreview } from "@/components/admin-preview";
 import { saveTrack, setTrackPublished, deleteTrack } from "@/app/admin/actions";
 import { createBrowserSupabaseClient } from "@/lib/supabase/browser";
-import { audioTypes, coverTypes, detuningFromText, metadataFromFilename, parseTrackText, type AdminTrack } from "@/lib/track-upload";
+import { audioTypes, coverTypes, detuneInputValue, detuningFromText, metadataFromFilename, notesWithDetune, parseDetuneInput, parseTrackText, safeUploadName, splitDetune, type AdminTrack } from "@/lib/track-upload";
 import { CoverCropper, croppedCover, type CoverSelection } from "@/components/cover-cropper";
 
 function list(value: FormDataEntryValue | null, separator: string) {
@@ -18,7 +18,8 @@ function list(value: FormDataEntryValue | null, separator: string) {
 }
 
 function formDetuning(values: FormData) {
-  return detuningFromText(String(values.get("notes") ?? "")) ?? detuningFromText(String(values.get("title") ?? ""));
+  return parseDetuneInput(String(values.get("detune") ?? ""))
+    ?? detuningFromText(String(values.get("notes") ?? "")) ?? detuningFromText(String(values.get("title") ?? ""));
 }
 
 function audioLength(file: File): Promise<number | null> {
@@ -60,17 +61,31 @@ export function TrackForm({ kind, track, onSaved, onCancel }: {
   const [coverLoading, setCoverLoading] = useState(false);
   const autoBpm = useRef<string | null>(null);
   const autoTitle = useRef<string | null>(null);
+  const autoDetune = useRef<string | null>(null);
+  const saved = splitDetune(track?.notes);
+
+  // Detune parsed from a title or filename goes to its own field; other notes merge in.
+  function addParsedNotes(parsed: string[], replaceDetune: boolean) {
+    const { detune, notes: extra } = splitDetune(parsed);
+    const notes = form.current?.elements.namedItem("notes");
+    const field = form.current?.elements.namedItem("detune");
+    if (notes instanceof HTMLTextAreaElement) notes.value = [...new Set([...notes.value.split("\n").filter(Boolean), ...extra])].join("\n");
+    if (detune === undefined || !(field instanceof HTMLInputElement)) return;
+    if (replaceDetune || !field.value || field.value === autoDetune.current) {
+      field.value = detuneInputValue(detune);
+      autoDetune.current = field.value;
+    }
+  }
 
   function readFilename(file?: File, preview = false) {
     if (!file || !audioTypes[file.name.split(".").pop()?.toLowerCase() || ""]) return;
     const metadata = metadataFromFilename(file.name);
     const title = form.current?.elements.namedItem("title");
-    const notes = form.current?.elements.namedItem("notes");
     if (title instanceof HTMLInputElement && (!title.value || title.value === autoTitle.current)) {
       title.value = metadata.title.slice(0, 120);
       autoTitle.current = title.value;
     }
-    if (notes instanceof HTMLTextAreaElement) notes.value = [...new Set([...notes.value.split("\n").filter(Boolean), ...metadata.notes])].join("\n");
+    addParsedNotes(metadata.notes, false);
     const input = form.current?.elements.namedItem("bpm");
     if (!(input instanceof HTMLInputElement) || (input.value && input.value !== autoBpm.current)) return;
     const bpm = metadata.bpm;
@@ -87,7 +102,9 @@ export function TrackForm({ kind, track, onSaved, onCancel }: {
     const editor = form.current;
     const input = editor?.elements.namedItem("musicalKey");
     if (!editor || !(input instanceof HTMLInputElement)) return;
-    const detuneCents = formDetuning(new FormData(editor));
+    const values = new FormData(editor);
+    if (parseDetuneInput(String(values.get("detune") ?? "")) === null) return setError("Enter the detune in cents, e.g. 50 or +50.");
+    const detuneCents = formDetuning(values);
     setError("");
     startTransition(async () => {
       try {
@@ -109,6 +126,9 @@ export function TrackForm({ kind, track, onSaved, onCancel }: {
     event.preventDefault();
     if (coverLoading) return;
     const values = new FormData(event.currentTarget);
+    const parsed = parseTrackText(String(values.get("title") || ""));
+    const notes = notesWithDetune([...list(values.get("notes"), "\n"), ...parsed.notes], String(values.get("detune") ?? ""));
+    if (!notes) return setError("Enter the detune in cents, e.g. 50 or +50.");
     setError("");
     startTransition(async () => {
       const supabase = createBrowserSupabaseClient();
@@ -142,7 +162,7 @@ export function TrackForm({ kind, track, onSaved, onCancel }: {
         }
         if (kind === "beats" && sourceWav instanceof File && sourceWav.size) {
           const { wavToMp3 } = await import("@/lib/wav-to-mp3");
-          const generated = await wavToMp3(sourceWav, setStatus, !musicalKey, formDetuning(values));
+          const generated = await wavToMp3(sourceWav, setStatus, !musicalKey, splitDetune(notes).detune);
           musicalKey ||= generated.key;
           if (replacingSource) values.set("mp3", generated.mp3);
           values.set("preview", generated.preview);
@@ -157,23 +177,23 @@ export function TrackForm({ kind, track, onSaved, onCancel }: {
         if (!previewPath) throw new Error("Choose a playback audio file.");
         const duration = String(values.get("duration") || "").trim();
         setStatus("Saving track…");
-        const parsed = parseTrackText(String(values.get("title") || ""));
         const payload: AdminTrack = {
           id, kind, title: parsed.title, bpm: Number(values.get("bpm")),
           duration_seconds: duration ? Number(duration) : generatedDuration ?? (preview ? await audioLength(preview.file) : track?.duration_seconds ?? null),
           genre: track?.genre || "", musical_key: musicalKey,
           description: track?.description || "",
-          moods: track?.moods || [], tags: list(values.get("tags"), ","), notes: [...new Set([...list(values.get("notes"), "\n"), ...parsed.notes])],
+          moods: track?.moods || [], tags: list(values.get("tags"), ","), notes: [...new Set(notes)],
           preview_start_seconds: 0, preview_path: previewPath, cover_path: kind === "beats" ? cover?.path || track?.cover_path || null : null,
           published: track?.published ?? true,
         };
-        const leases = ([{lease:"mp3" as const, upload:mp3}, {lease:"wav" as const, upload:wav}]).flatMap(({lease,upload})=>upload ? [{lease,path:upload.path,name:upload.file.name.replace(/[^\w. ()-]/g,"_").slice(0,200)}] : []);
-        const result = await saveTrack(payload, download?.path, download?.file.name.replace(/[^\w. ()-]/g, "_").slice(0, 200), leases);
+        const leases = ([{lease:"mp3" as const, upload:mp3}, {lease:"wav" as const, upload:wav}]).flatMap(({lease,upload})=>upload ? [{lease,path:upload.path,name:safeUploadName(upload.file.name)}] : []);
+        const result = await saveTrack(payload, download?.path, download ? safeUploadName(download.file.name) : undefined, leases);
         if (result.error) throw new Error(result.error);
         form.current?.reset();
         setPreviewFile(null); setWavFile(null);
         autoBpm.current = null;
         autoTitle.current = null;
+        autoDetune.current = null;
         setCoverCrop(null);
         setRegenerateFullPreview(false);
         setStatus(payload.published ? "Published. Your track is now in the catalog." : "Draft saved.");
@@ -187,6 +207,8 @@ export function TrackForm({ kind, track, onSaved, onCancel }: {
     });
   }
 
+  const detuneField = <label>Detune<span className="admin-hint">Cents · 50 means down, +50 means up</span><input name="detune" maxLength={16} defaultValue={detuneInputValue(saved.detune)} placeholder="e.g. 50 or +50" onChange={() => { autoDetune.current = null; }} /></label>;
+
   return (
     <section className="admin-editor">
       <div className="admin-section-heading"><h2>{track ? "Edit" : "Upload"} {kind === "beats" ? "beat" : "loop"}</h2>
@@ -195,15 +217,18 @@ export function TrackForm({ kind, track, onSaved, onCancel }: {
       {(track || previewFile || wavFile) && <AdminPreview id={track?.id || `admin-upload-${previewId}`} title={track?.title || wavFile?.name || previewFile?.name || "Untitled"} bpm={track?.bpm || 0} file={wavFile || previewFile} previewPath={track?.preview_path} coverPath={track?.cover_path} />}
       <form ref={form} onSubmit={submit} onKeyDown={event => { if (event.key === "Enter" && event.target instanceof HTMLInputElement && event.target.type !== "file") event.preventDefault(); }}>
         <fieldset disabled={pending} className="admin-fields">
-          <label>Title<input name="title" required maxLength={120} defaultValue={track?.title} onBlur={event => { const parsed = parseTrackText(event.target.value); event.target.value = parsed.title; const notes = form.current?.elements.namedItem("notes"); if (notes instanceof HTMLTextAreaElement) notes.value = [...new Set([...notes.value.split("\n").filter(Boolean), ...parsed.notes])].join("\n"); }} /></label>
+          <label>Title<input name="title" required maxLength={120} defaultValue={track?.title} onBlur={event => { const parsed = parseTrackText(event.target.value); event.target.value = parsed.title; addParsedNotes(parsed.notes, true); }} /></label>
           <div className="admin-field-pair">
             <label>BPM<span className="admin-hint">Auto from filename, e.g. 140bpm · editable</span><input name="bpm" type="number" required min={1} max={400} step={1} defaultValue={track?.bpm} onChange={() => { autoBpm.current = null; }} /></label>
             <label>Length in seconds<input name="duration" type="number" min={1} max={86400} step={1} placeholder="Auto from audio" defaultValue={track?.duration_seconds ?? ""} /></label>
           </div>
           <label>Tags<span className="admin-hint">Separate with commas</span><input name="tags" maxLength={2400} defaultValue={track?.tags.join(", ")} /></label>
-          <label>Additional notes<span className="admin-hint">One per line{kind === "beats" && " · Detuned 50 cents means down. Use +50 for up."}</span><textarea name="notes" maxLength={15000} rows={2} defaultValue={track?.notes.join("\n")} /></label>
+          <label>Additional notes<span className="admin-hint">One per line · @handles here are credited after @yearofziova in download names</span><textarea name="notes" maxLength={15000} rows={2} defaultValue={saved.notes.join("\n")} /></label>
           {kind === "beats" ? <>
-            <label>Musical key<span className="admin-hint">Leave blank to detect from the WAV on upload.</span><input name="musicalKey" maxLength={40} defaultValue={track?.musical_key} placeholder="e.g. F♯ minor" /></label>
+            <div className="admin-field-pair">
+              <label>Musical key<span className="admin-hint">Leave blank to detect from the WAV on upload.</span><input name="musicalKey" maxLength={40} defaultValue={track?.musical_key} placeholder="e.g. F♯ minor" /></label>
+              {detuneField}
+            </div>
             {(track || wavFile) && <button type="button" className="auth-text-link" onClick={detectKey}>Detect key</button>}
             <label>Beat audio (WAV)<span className="admin-hint">One file creates the full WAV + 320 kbps MP3 downloads and a full length preview{track ? " · leave empty to keep current audio" : ""}</span><input name="wav" type="file" accept=".wav" required={!track} onChange={event => {
               const file = event.target.files?.[0] || null;
@@ -213,6 +238,7 @@ export function TrackForm({ kind, track, onSaved, onCancel }: {
             {track && <label className="admin-checkbox"><input type="checkbox" checked={regenerateFullPreview} onChange={event => setRegenerateFullPreview(event.target.checked)} /><span>Regenerate the full length preview from the stored WAV</span></label>}
             <CoverCropper value={coverCrop} onChange={setCoverCrop} onLoading={setCoverLoading} existingCover={Boolean(track?.cover_path)} />
           </> : <>
+            {detuneField}
             <label>Playback audio<span className="admin-hint">Public{track ? " · leave empty to keep current" : ""}</span><input name="preview" type="file" accept=".mp3,.wav,.ogg,.m4a,.flac" required={!track} onChange={event => { setPreviewFile(event.target.files?.[0] || null); readFilename(event.target.files?.[0], true); }} /></label>
             <label>Free loop download<span className="admin-hint">Audio or ZIP · downloads require agreement to your terms · optional; keeps the current download or uses playback audio</span><input name="download" type="file" accept=".mp3,.wav,.ogg,.m4a,.flac,.zip" onChange={event => readFilename(event.target.files?.[0])} /></label>
           </>}

@@ -6,7 +6,7 @@ import ts from "typescript";
 const compile = source => ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
 const url = source => `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
 const trackUpload = url(compile(await readFile(new URL("../src/lib/track-upload.ts", import.meta.url), "utf8")));
-const { metadataFromFilename, parseTrackText } = await import(trackUpload);
+const { metadataFromFilename, parseTrackText, splitDetune, notesWithDetune, parseDetuneInput, producersFromNotes, trackDownloadName, withDownloadName } = await import(trackUpload);
 const planSource = (await readFile(new URL("../src/lib/bulk-upload-plan.ts", import.meta.url), "utf8")).replace('"@/lib/track-upload"', JSON.stringify(trackUpload));
 const { planBulkUpload } = await import(url(compile(planSource)));
 const workerSource = (await readFile(new URL("../src/lib/bulk-track-upload.ts", import.meta.url), "utf8"))
@@ -26,6 +26,27 @@ test("titles remove the producer handle and move detuning into notes while retai
   const loop = planBulkUpload([file("haze_120bpm_detuned_30_cents.wav"), file("cover.jpg")], "loops")[0];
   assert.equal(loop.cover, null);
   assert.deepEqual(loop.notes, ["Detuned 30 cents"]);
+});
+
+test("detune is its own field: split from notes, typed with the same sign convention, and written back once", () => {
+  assert.deepEqual(splitDetune(["+50 cents collab w @prodbyhenest", "dark"]), { detune: 50, notes: ["collab w @prodbyhenest", "dark"] });
+  assert.deepEqual(splitDetune(["Detuned 50 cents"]), { detune: -50, notes: [] });
+  assert.deepEqual(splitDetune(["costs 50 cents", "track 2"]), { detune: undefined, notes: ["costs 50 cents", "track 2"] });
+  assert.equal(parseDetuneInput("50"), -50); assert.equal(parseDetuneInput("+50¢"), 50); assert.equal(parseDetuneInput("-20.5 cents"), -20.5);
+  assert.equal(parseDetuneInput(""), undefined); assert.equal(parseDetuneInput("0"), undefined); assert.equal(parseDetuneInput("lots"), null);
+  assert.deepEqual(notesWithDetune(["dark", "Detuned 50 cents"], ""), ["dark", "Detuned -50 cents"]);
+  assert.deepEqual(notesWithDetune(["dark", "Detuned 50 cents"], "+25"), ["dark", "Detuned +25 cents"]);
+  assert.equal(notesWithDetune(["dark"], "lots"), null);
+});
+
+test("download names list title, BPM, key, detune and producers, keeping @ and + intact", () => {
+  assert.equal(producersFromNotes(["collab with @_sen0wya_", "email me@site.com"]), "@yearofziova + @_sen0wya_");
+  assert.equal(producersFromNotes(["@YearOfZiova + @kid."]), "@yearofziova + @kid");
+  assert.equal(trackDownloadName({ title: "never", bpm: 144, musical_key: "G minor", notes: ["+50 cents collab w @prodbyhenest"] }, "mp3"), "never 144bpm G minor detuned +50 cents @yearofziova + @prodbyhenest.mp3");
+  assert.equal(trackDownloadName({ title: "a/b: c?", bpm: 140, musical_key: "", notes: [] }, "wav"), "a b c 140bpm @yearofziova.wav");
+  const url = new URL(withDownloadName("https://x.test/sign/a.mp3?token=t", "x +50 cents @yearofziova + @kid.mp3"));
+  assert.equal(url.searchParams.get("token"), "t");
+  assert.equal(url.searchParams.get("download"), "x +50 cents @yearofziova + @kid.mp3");
 });
 
 test("folder planning imports WAV beats with parsed BPM, matching art and distinct nested paths", () => {
@@ -86,7 +107,7 @@ test("bulk WAV upload uses a full-length public preview and saves private lease 
   const [track, download, , leases] = f.saves[0];
   assert.equal(track.preview_start_seconds, 0);
   assert.equal(track.title, "beat"); assert.equal(track.duration_seconds, 137);
-  assert.deepEqual(track.tags, ["rage"]); assert.deepEqual(track.notes, ["Detuned 50 cents"]);
+  assert.deepEqual(track.tags, ["rage"]); assert.deepEqual(track.notes, ["Detuned -50 cents"]);
   assert.equal(download, undefined);
   assert.deepEqual(leases.map(lease => lease.lease), ["mp3", "wav"]);
   assert.deepEqual(f.removals, []);

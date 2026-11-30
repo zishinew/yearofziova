@@ -1,6 +1,6 @@
 import { uploadStorageFile } from "@/lib/storage-upload";
 import { wavTo24Bit } from "@/lib/wav-24bit";
-import { audioTypes, coverTypes, detuningFromText, parseTrackText, type AdminTrack } from "@/lib/track-upload";
+import { audioTypes, coverTypes, parseTrackText, safeUploadName, splitDetune, withDetune, type AdminTrack } from "@/lib/track-upload";
 import { createBrowserSupabaseClient } from "@/lib/supabase/browser";
 import { saveTrack } from "@/app/admin/actions";
 
@@ -38,6 +38,10 @@ export async function uploadBulkTrack(track: BulkTrack, kind: "beats" | "loops",
     uploaded.push({ bucket, path });
     return path;
   }
+  const parsed = parseTrackText(track.title);
+  const fromTitle = splitDetune(parsed.notes);
+  const detuneCents = splitDetune(notes).detune ?? fromTitle.detune;
+  const trackNotes = withDetune([...new Set([...notes, ...fromTitle.notes])], detuneCents);
   try {
     let preview = track.preview;
     let mp3: File | null = null;
@@ -45,7 +49,6 @@ export async function uploadBulkTrack(track: BulkTrack, kind: "beats" | "loops",
     let musicalKey = kind === "beats" ? track.musicalKey?.trim() || "" : "";
     if (kind === "beats") {
       const { wavToMp3 } = await import("@/lib/wav-to-mp3");
-      const detuneCents = detuningFromText(notes.join("\n")) ?? detuningFromText(track.title);
       const generated = await wavToMp3(track.file, onProgress, !musicalKey, detuneCents);
       musicalKey ||= generated.key ?? "";
       preview = generated.preview; mp3 = generated.mp3; seconds = generated.duration;
@@ -56,14 +59,13 @@ export async function uploadBulkTrack(track: BulkTrack, kind: "beats" | "loops",
     const previewPath = await upload(preview!, "track-previews", audioTypes);
     const coverPath = kind === "beats" && track.cover ? await upload(track.cover, "track-covers", coverTypes) : null;
     const downloadPath = await upload(track.file, "purchased-beats", { ...audioTypes, zip: "application/zip" });
-    const name = (file: File) => file.name.replace(/[^\w. ()-]/g, "_").slice(0, 200);
+    const name = (file: File) => safeUploadName(file.name);
     const leases: { lease: "mp3" | "wav"; path: string; name: string }[] = [];
     if (mp3) {
       const path = await upload(mp3, "purchased-beats", audioTypes);
       leases.push({ lease: "mp3", path, name: name(mp3) }, { lease: "wav", path: downloadPath, name: name(track.file) });
     }
-    const parsed = parseTrackText(track.title);
-    const payload: AdminTrack = { id: track.id, kind, title: parsed.title || "Untitled", bpm: Number(track.bpm), duration_seconds: seconds, preview_start_seconds: 0, genre: "", musical_key: musicalKey, description: "", moods: [], tags, notes: [...new Set([...notes, ...parsed.notes])], preview_path: previewPath, cover_path: coverPath, published };
+    const payload: AdminTrack = { id: track.id, kind, title: parsed.title || "Untitled", bpm: Number(track.bpm), duration_seconds: seconds, preview_start_seconds: 0, genre: "", musical_key: musicalKey, description: "", moods: [], tags, notes: trackNotes, preview_path: previewPath, cover_path: coverPath, published };
     onProgress("Saving track…");
     const result = await saveTrack(payload, kind === "loops" ? downloadPath : undefined, kind === "loops" ? name(track.file) : undefined, leases);
     if (result.error) throw new Error(result.error);

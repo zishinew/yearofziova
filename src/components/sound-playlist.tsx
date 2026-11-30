@@ -8,20 +8,12 @@ import { AdminTrackDownload } from "@/components/admin-track-download";
 import { CatalogEdit } from "@/components/catalog-edit";
 import { useAdminMode } from "@/components/admin-mode";
 import { LoopDownload } from "@/components/loop-download";
-import { detuningFromText } from "@/lib/track-upload";
+import { detuneLabel, splitDetune } from "@/lib/track-upload";
 
 function duration(seconds?: number) {
   if (seconds === undefined || !Number.isFinite(seconds) || seconds < 0) return "—";
   return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
 }
-// "Detuned 50 cents" reads as "−50¢ detune" in the compact info line.
-function noteLabel(note: string) {
-  if (!/^detuned\b/i.test(note.trim())) return note;
-  // A plain "detuned 50 cents" means down; only an explicit "+50" means up.
-  const cents = detuningFromText(note);
-  return cents === undefined ? note : `${cents > 0 ? "+" : "−"}${Math.abs(cents)}¢ detune`;
-}
-
 function TrackRow({ track, kind }: { track: Beat; kind: "beats" | "loops" }) {
   const isAdmin = useAdminMode();
   const playback = usePlayback();
@@ -30,7 +22,11 @@ function TrackRow({ track, kind }: { track: Beat; kind: "beats" | "loops" }) {
   const owned = cart.owns(track.id);
   const added = cart.items.some(item => item.id === track.id);
   const label = owned ? "Upgrade lease" : added ? "Change lease" : "Add to cart";
-  const details = [track.bpm ? `${track.bpm} BPM` : "", kind === "beats" ? track.key ?? "" : "", ...(track.notes ?? []).map(noteLabel)].filter(Boolean).join(" · ");
+  // Detune reads as part of the key: "F♯ minor −50¢". Without a key it says what it is.
+  const { detune, notes } = splitDetune(track.notes);
+  const tuning = detune === undefined ? "" : detuneLabel(detune);
+  const key = kind === "beats" && track.key ? [track.key, tuning].filter(Boolean).join("\u00a0") : tuning && `${tuning} detune`;
+  const details = [track.bpm ? `${track.bpm} BPM` : "", key, ...notes].filter(Boolean).join(" · ");
   return <article className={`playlist-track ${playing ? "playlist-track-playing" : ""}`}>
     <button type="button" className="playlist-summary" onClick={() => playback.play(track)} disabled={!track.audioUrl} aria-label={`${playing ? "Pause" : "Play"} ${track.title}`} aria-pressed={playing}>
       {kind === "beats" && (track.coverArt
